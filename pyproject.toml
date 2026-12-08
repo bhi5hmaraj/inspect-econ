@@ -18,6 +18,8 @@ dependencies = [
 
 [project.optional-dependencies]
 transect = ["transect @ git+https://github.com/AI-Safety-Institute/transect.git"]
+# judged runs: the model provider's SDK (the examples use Claude judges)
+judge = ["inspect-econ[transect]", "anthropic>=0.40"]
 
 [project.scripts]
 inspect-econ = "inspect_econ.cli:main"

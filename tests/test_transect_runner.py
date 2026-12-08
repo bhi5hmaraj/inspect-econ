@@ -46,3 +46,21 @@ def test_cli_structural(pilot_episodes, capsys):
     log = pilot_episodes["advisory"].eval_paths["roaster_A"]
     assert main(["transect", str(log), "--spec", str(SPEC)]) == 0
     assert "structural check: OK" in capsys.readouterr().out
+
+
+def test_cli_fails_on_incomplete_scan(tmp_path, monkeypatch, capsys):
+    """A judged scanner that never ran (e.g. a missing model package) must not exit 0."""
+    from types import SimpleNamespace
+
+    from transect.scan_status import ScannerCoverage, ScanStatus
+
+    status = ScanStatus(outer_complete=False, scanners=[
+        ScannerCoverage(scanner="decision_phases", mounted=True, total_transcripts=1),
+    ])
+    fake = SimpleNamespace(report_paths=[tmp_path / "report.html"], scan_status=status)
+    monkeypatch.setattr("inspect_econ.transect_runner.run_transect", lambda *a, **k: (fake, tmp_path))
+    rc = main(["transect", str(tmp_path / "x.eval"), "--spec", str(SPEC), "--judge", "a/b", "--yes-spend"])
+    out = capsys.readouterr().out
+    assert rc == 1
+    assert "FAIL scanner decision_phases: 0 of 1 transcripts completed" in out
+    assert "scan incomplete" in out

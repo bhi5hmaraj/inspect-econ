@@ -91,6 +91,21 @@ def _transect(args: argparse.Namespace) -> int:
         return 2
     print("report:", results.report_paths[0] if results.report_paths else None)
     print("scans:", scans)
+    status = getattr(results, "scan_status", None)
+    if status is not None:
+        for usage in status.model_usage:
+            cost = f", ${usage.total_cost:.2f}" if usage.total_cost is not None else ""
+            print(f"judge usage: {usage.model}: {usage.input_tokens:,} input, "
+                  f"{usage.output_tokens:,} output tokens{cost}")
+        if status.has_failures:
+            for scanner in status.scanners:
+                if scanner.has_failures:
+                    print(f"FAIL scanner {scanner.scanner}: {scanner.completed_transcripts} of "
+                          f"{scanner.total_transcripts} transcripts completed, {scanner.errors} errors")
+            for err in status.errors[:5]:
+                print(f"FAIL {err.scanner}: {err.message[:300]}")
+            print("scan incomplete: the report is missing what the failed scanners would have added")
+            return 1
     if args.judge or not Path(args.logs).is_file():
         return 0
     turn_map = args.turn_map or Path(args.logs).parent.parent / "turn_map.parquet"

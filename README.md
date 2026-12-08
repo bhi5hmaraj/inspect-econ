@@ -39,7 +39,9 @@ The `[transect]` extra pulls Transect from
 `git+https://github.com/AI-Safety-Institute/transect.git`. The detectors, the
 judge in Scout mode and the scoring work without it. `uv.lock` pins the
 versions Transect 0.7.0 was tested with (inspect-ai 0.3.285, inspect-scout
-0.6.1).
+0.6.1). For judged (paid) runs with Claude judges, use `--extra judge`, which
+adds the `anthropic` SDK; without it the judge scanner stops before any call,
+and `inspect-econ transect` reports the incomplete scan and exits 1.
 
 **Local Transect checkout (dev).** To test against a local checkout instead of
 the git URL, install it over the synced venv. Do not commit a path into
