@@ -1,0 +1,50 @@
+[project]
+name = "inspect-econ"
+version = "0.1.0"
+description = "Analysis of LLM agents trading with each other, on Inspect Scout and Transect"
+readme = "README.md"
+license = "Apache-2.0"
+license-files = ["LICENSE", "NOTICE"]
+requires-python = ">=3.12"
+dependencies = [
+    "inspect-ai>=0.3.277",
+    "inspect-scout>=0.6.0",
+    "pandas>=2.2",
+    "pyarrow>=15",
+    "networkx>=3.2",
+    "pyyaml>=6.0",
+    "pydantic>=2.7",
+]
+
+[project.optional-dependencies]
+transect = ["transect @ git+https://github.com/AI-Safety-Institute/transect.git"]
+
+[project.scripts]
+inspect-econ = "inspect_econ.cli:main"
+
+[project.entry-points.inspect_ai]
+inspect_econ = "inspect_econ._registry"
+
+[dependency-groups]
+dev = ["pytest>=8"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/inspect_econ"]
+
+[tool.hatch.metadata]
+allow-direct-references = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.uv]
+default-groups = ["dev"]
+# local dev pins: the versions Transect 0.7.0 was tested with
+constraint-dependencies = ["inspect-ai==0.3.285", "inspect-scout==0.6.1"]
+# local dev: `uv sync --extra transect` uses this checkout instead of the git URL
+[tool.uv.sources]
+transect = { path = "/private/tmp/claude-501/s/625603207847/scratchpad/transect", editable = false }
