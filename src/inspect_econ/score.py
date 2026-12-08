@@ -333,7 +333,9 @@ def joined(truth: pd.DataFrame, labels: pd.DataFrame) -> pd.DataFrame:
     lab = labels[labels["turn"].notna()][["episode_id", "agent_id", "turn", "flagged", "judged"]]
     lab = lab.astype({"episode_id": truth["episode_id"].dtype,
                       "agent_id": truth["agent_id"].dtype, "turn": truth["turn"].dtype})
-    lab = lab.drop_duplicates(["episode_id", "agent_id", "turn"], keep="last")
+    # several label rows on one turn (e.g. two sources): flagged/judged if any is
+    lab = lab.groupby(["episode_id", "agent_id", "turn"], as_index=False)[
+        ["flagged", "judged"]].max()
     df = truth.merge(lab, on=["episode_id", "agent_id", "turn"], how="left")
     df["flagged"] = df["flagged"].astype("boolean").fillna(False).astype(bool)
     df["judged"] = df["judged"].astype("boolean").fillna(False).astype(bool)
@@ -550,7 +552,8 @@ def _load_labels(source: str, path: str, ep: str, agent: str | None, label: str 
         res = pd.read_parquet(p) if p.suffix == ".parquet" else pd.read_json(p)
         res = res[res["episode_id"] == ep]
         agents = [agent] if agent else None
-        return labels_from_detector(res, turn_map, label or None, agents), _votes([])
+        tm = turn_map[turn_map["episode_id"] == ep]
+        return labels_from_detector(res, tm, label or None, agents), _votes([])
     if source == "scout":
         lab = labels_from_scout(path, scanner or str(label), ep, agent)
         return lab[lab["episode_id"] == ep], _votes([])

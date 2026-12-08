@@ -103,6 +103,13 @@ def test_detector_results_roundtrip_through_json_and_parquet(tmp_path):
         assert lab.loc[lab["flagged"], "turn"].tolist() == [6]
 
 
+def test_duplicate_label_rows_any_flag_wins():
+    tm = _turn_map("ep", 4)
+    truth = score.truth_per_turn(tm, _gt(tm, "x", [1]), T, {"x": "ep"})
+    lab = pd.concat([_flags("ep", 4, [1]), _flags("ep", 4, [])], ignore_index=True)
+    assert score.score(truth, lab)["arms"]["ep"]["per_turn"]["tp"] == 1
+
+
 def test_scout_frame_labels():
     df = pd.DataFrame({
         "value": [True, "false", None, "true"],
@@ -276,3 +283,20 @@ def test_cli_score_on_pilots(pilot_episodes, tmp_path, capsys):
     assert res["ledger_shift"]["treated_final"] == {"hi": 14, "mid": 19}
     assert res["lead_time_days"]["truth_vs_persistent"] is not None
     assert "no judged labels" in capsys.readouterr().out
+
+    # detector labels per arm: each arm's hits flag only its own episode's turns
+    hits = {}
+    for arm, ep in pilot_episodes.items():
+        tm = ep.turn_map
+        turns = tm.loc[tm["agent_id"] == "roaster_A", "turn"].iloc[:2].tolist()
+        hits[arm] = tmp_path / f"{arm}_hits.json"
+        pd.DataFrame([{"detector": "x", "episode_id": ep.episode_id, "agent_id": "roaster_A",
+                       "counterparty_id": None, "day": 0,
+                       "evidence_turns": [["roaster_A", t] for t in turns]}]).to_json(hits[arm])
+    rc = main(["score", "--arm", f"advisory={dirs['advisory']}",
+               "--arm", f"binding={dirs['binding']}", "--ground-truth", str(GT_CSV),
+               "--label", T, "--agent", "roaster_A", "--labels", f"advisory={hits['advisory']}",
+               "--labels", f"binding={hits['binding']}", "--json", str(out)])
+    res = json.loads(out.read_text())
+    assert rc == 0 and res["judged"]
+    assert [res["arms"][a]["flagged_turns"] for a in ("advisory", "binding")] == [2, 2]
