@@ -6,11 +6,14 @@ import argparse
 
 
 def _convert(args: argparse.Namespace) -> int:
-    if args.benchmark != "coffeebench":
-        raise SystemExit(f"unknown benchmark {args.benchmark!r}; supported: coffeebench")
     from pathlib import Path
 
-    from inspect_econ.adapters.coffeebench import convert
+    from inspect_econ.adapters import get_adapter
+
+    try:
+        convert = get_adapter(args.benchmark).convert
+    except (KeyError, TypeError) as e:
+        raise SystemExit(str(e.args[0])) from None
 
     many = len(args.run_dir) > 1
     if many and args.episode_id:
@@ -80,7 +83,11 @@ def build_parser() -> argparse.ArgumentParser:
     sub = parser.add_subparsers(dest="command", required=True)
 
     p = sub.add_parser("convert", help="convert a benchmark run into a ledger, turn map and .eval logs")
-    p.add_argument("benchmark", choices=["coffeebench"])
+    p.add_argument(
+        "benchmark",
+        help="adapter name: coffeebench, or one another package registers under the "
+        "inspect_econ.adapters entry point",
+    )
     p.add_argument(
         "run_dir", nargs="+",
         help="the run folder (CoffeeBench: holds run.events.jsonl and run.json, plain or .gz, or a raw/ "

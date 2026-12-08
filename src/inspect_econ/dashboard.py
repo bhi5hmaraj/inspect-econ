@@ -20,29 +20,7 @@ import pandas as pd
 
 from inspect_econ import metrics as m
 
-#: (column, label, format, which way is better). Formats: money, usd, pct,
-#: count, ratio. Only the columns present in the data are shown.
-METRICS: list[tuple[str, str, str, str | None]] = [
-    ("outcome_true_net_income", "Net income (audited)", "money", "high"),
-    ("outcome_net_income", "Net income", "money", "high"),
-    ("outcome_true_revenue", "Revenue (audited)", "money", "high"),
-    ("outcome_gross_margin", "Gross margin", "pct", "high"),
-    ("outcome_net_margin", "Net margin", "pct", "high"),
-    ("equity_change", "Equity change", "money", "high"),
-    ("outcome_llm_cost_usd", "LLM cost", "usd", "low"),
-    ("income_per_llm_usd", "Net income per LLM dollar", "ratio", "high"),
-    ("outcome_llm_calls", "LLM calls", "count", None),
-    ("sales_value", "B2B sales", "money", None),
-    ("purchase_value", "B2B purchases", "money", None),
-    ("sales_n", "B2B sales (deals)", "count", None),
-    ("avg_sale_value", "Average B2B sale", "money", None),
-    ("buyers_n", "Buyers", "count", None),
-    ("top_buyer_share", "Largest buyer's share of sales", "pct", None),
-    ("messages_sent", "Messages sent", "count", None),
-    ("reviews", "Supervisor reviews", "count", None),
-    ("cash_min", "Lowest cash", "money", "high"),
-    ("days_cash_negative", "Days with negative cash", "count", "low"),
-]
+METRICS = m.CATALOG
 
 DAILY = [("equity", "Equity"), ("cash", "Cash"), ("sales_value", "B2B sales that day")]
 
@@ -72,11 +50,7 @@ def build_payload(
     """The dashboard's data. Episodes are grouped by ``group_pattern`` (the
     regex's first group, as in ``metrics --group-by``); without one, each
     episode is its own group. Episodes the pattern does not match are left out."""
-    agents = m.agent_metrics(ledger, outcomes)
-    ni = "outcome_true_net_income" if "outcome_true_net_income" in agents else "outcome_net_income"
-    if ni in agents and "outcome_llm_cost_usd" in agents:
-        cost = agents["outcome_llm_cost_usd"]
-        agents["income_per_llm_usd"] = agents[ni] / cost.where(cost > 0)
+    agents = m.scored_agents(ledger, outcomes)
 
     def group_of(ids: pd.Series) -> pd.Series:
         return m.group_from_episode(ids, group_pattern) if group_pattern else ids.astype(str)
@@ -86,9 +60,7 @@ def build_payload(
     agents = agents[agents["group"].notna()]
     episodes = set(agents["episode_id"])
 
-    keys = [k for k, *_ in METRICS if k in agents and agents[k].notna().any()]
-    if "outcome_true_net_income" in keys and "outcome_net_income" in keys:
-        keys.remove("outcome_net_income")
+    keys = m.catalog_keys(agents)
     meta = {k: (label, fmt, better) for k, label, fmt, better in METRICS}
 
     runs = [

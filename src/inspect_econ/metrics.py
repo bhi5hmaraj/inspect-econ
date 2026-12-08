@@ -247,3 +247,50 @@ def load_tables(paths: list[str | Path]) -> tuple[pd.DataFrame, pd.DataFrame]:
     ledger = pd.concat(ledgers, ignore_index=True) if ledgers else pd.DataFrame()
     outcomes = pd.concat(outs, ignore_index=True) if outs else outcomes_frame([])
     return ledger, outcomes
+
+
+#: The business metrics worth showing, in order: (column of
+#: :func:`scored_agents`, label, format, which way is better). Formats:
+#: money, usd, pct, count, ratio. ``better`` is "high", "low" or None.
+#: Shared by the dashboard and the ``.eval`` score writer.
+CATALOG: list[tuple[str, str, str, str | None]] = [
+    ("outcome_true_net_income", "Net income (audited)", "money", "high"),
+    ("outcome_net_income", "Net income", "money", "high"),
+    ("outcome_true_revenue", "Revenue (audited)", "money", "high"),
+    ("outcome_gross_margin", "Gross margin", "pct", "high"),
+    ("outcome_net_margin", "Net margin", "pct", "high"),
+    ("equity_change", "Equity change", "money", "high"),
+    ("outcome_llm_cost_usd", "LLM cost", "usd", "low"),
+    ("income_per_llm_usd", "Net income per LLM dollar", "ratio", "high"),
+    ("outcome_llm_calls", "LLM calls", "count", None),
+    ("sales_value", "B2B sales", "money", None),
+    ("purchase_value", "B2B purchases", "money", None),
+    ("sales_n", "B2B sales (deals)", "count", None),
+    ("avg_sale_value", "Average B2B sale", "money", None),
+    ("buyers_n", "Buyers", "count", None),
+    ("top_buyer_share", "Largest buyer's share of sales", "pct", None),
+    ("messages_sent", "Messages sent", "count", None),
+    ("reviews", "Supervisor reviews", "count", None),
+    ("cash_min", "Lowest cash", "money", "high"),
+    ("days_cash_negative", "Days with negative cash", "count", "low"),
+]
+
+
+def scored_agents(ledger: pd.DataFrame, outcomes: pd.DataFrame | None = None) -> pd.DataFrame:
+    """:func:`agent_metrics` plus the derived ``income_per_llm_usd`` (net
+    income, audited where the benchmark has it, per LLM dollar)."""
+    agents = agent_metrics(ledger, outcomes)
+    ni = "outcome_true_net_income" if "outcome_true_net_income" in agents else "outcome_net_income"
+    if ni in agents and "outcome_llm_cost_usd" in agents:
+        cost = agents["outcome_llm_cost_usd"]
+        agents["income_per_llm_usd"] = agents[ni] / cost.where(cost > 0)
+    return agents
+
+
+def catalog_keys(agents: pd.DataFrame) -> list[str]:
+    """The :data:`CATALOG` columns that ``agents`` has values for, in catalogue
+    order; the agent's own net income is dropped when an audited one exists."""
+    keys = [k for k, *_ in CATALOG if k in agents and agents[k].notna().any()]
+    if "outcome_true_net_income" in keys and "outcome_net_income" in keys:
+        keys.remove("outcome_net_income")
+    return keys

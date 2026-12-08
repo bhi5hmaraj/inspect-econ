@@ -19,10 +19,13 @@ as `InfoEvent`s. On those you run:
   lead time against the ledger shift and a treatment-vs-control comparison;
 - **business metrics** (free): per agent, per day and per market, from the
   ledger and the benchmark's own audited outcomes, summarised across seeds,
-  as tables or as a one-file HTML dashboard.
+  as tables, as Inspect scores that `inspect view` and Inspect Viz show, or as
+  a one-file HTML dashboard.
 
 This is the minimal version, with one adapter (CoffeeBench). The schema is not
-CoffeeBench-specific. DESIGN.md has the full design.
+CoffeeBench-specific: to add a benchmark, follow the
+[add-econ-benchmark skill](.claude/skills/add-econ-benchmark/SKILL.md), which any
+coding agent working in this repository can load. DESIGN.md has the full design.
 
 ## Install
 
@@ -313,6 +316,53 @@ In Python, `inspect_econ.metrics` has `agent_metrics(ledger, outcomes)`,
 `daily_metrics`, `market_metrics`, `summarise`, `group_from_episode` and
 `load_tables(paths)`.
 
+### In Inspect's log viewer
+
+`inspect-econ eval-logs` writes one `.eval` log per (run, agent) whose scores
+are the business metrics, so Inspect's own tools show them with no custom UI:
+
+```bash
+inspect-econ eval-logs converted/main__* --agent roaster_A --out econ-logs
+inspect view --log-dir econ-logs
+```
+
+- The log list shows each run's model and its headline score (audited net
+  income where the benchmark has it).
+- The **Samples** tab lists every metric as a column across all runs, sortable.
+- Each log carries a `ViewerConfig` with readable names and colour scales:
+  green for high net income and margin, and for low LLM cost and fewer days
+  with negative cash.
+- Where `convert` wrote the agent's transcript, the log is that transcript
+  with the scores added. With `--ledger-only` it holds the scores alone.
+- `convert` also adds the scores to the transcripts it writes.
+
+The logs read into Inspect's analysis tables. `evals_df` has a
+`score_<metric>_mean` column per metric and the run's settings as `task_arg_*`
+columns; for the CoffeeBench release these are model, effort, seed and focal
+agent. That table goes to pandas or [Inspect Viz](https://inspect.aisi.org.uk/inspect-viz.html):
+
+```python
+from inspect_ai.analysis import evals_df
+from inspect_viz import Data
+from inspect_viz.view import scores_by_model
+
+df = evals_df("econ-logs")
+df = df[df["task_arg_effort"] == "max"].astype({"model": str, "task_name": str})
+by_model = df.groupby("model", as_index=False).agg(
+    score_headline_value=("score_true_net_income_mean", "mean"),
+    score_headline_stderr=("score_true_net_income_mean", lambda s: s.std() / len(s) ** 0.5),
+    task_name=("task_name", "first"),
+)
+scores_by_model(Data.from_dataframe(by_model), sort="desc")
+```
+
+For the 54 CoffeeBench main runs, the logs' scores match the paper's
+leaderboard (`examples/coffeebench_paper/leaderboard.py`, 18 of 18 rows).
+
+The released dataset replaces the model ids in `run.json` with heuristic
+placeholders. The adapter reads the real ids, and the run's settings, from
+each run's `summary.json`.
+
 ### Dashboard
 
 `inspect-econ dashboard` writes the same numbers as one self-contained HTML
@@ -383,19 +433,24 @@ python examples/coffeebench_paper/reproduce.py $DATA $COFFEEBENCH --out repro
 | Module | Contents |
 |---|---|
 | `inspect_econ.schema` | `MarketEvent`; the ledger, turn-map and detector-results columns; `Episode` |
+| `inspect_econ.adapters` | The adapter registry: built-ins plus the `inspect_econ.adapters` entry point |
 | `inspect_econ.adapters.coffeebench` | CoffeeBench `run.events.jsonl` and `run.json` to an `Episode` and `.eval` logs |
 | `inspect_econ.transect_runner` | The structural Transect run (judged only with `yes_spend`) and the structural check |
 | `inspect_econ.detectors` | `structuring`, `cycles` and `price_screen`; `.scanners` (Scout) and `.layers` (Transect) |
 | `inspect_econ.judges` | Rubrics, the per-turn judge (Scout scanner and Transect layer), the cost estimate and the spend gate |
 | `inspect_econ.score` | Labels against ground truth, agreement, ledger shift, lead time and the arm comparison |
 | `inspect_econ.metrics` | Business metrics per agent, day and market; summaries per group |
+| `inspect_econ.eval_scores` | Business metrics as Inspect scores and a `ViewerConfig`; the `eval-logs` writer |
 | `inspect_econ.dashboard` | The one-file HTML dashboard (`templates/dashboard.html`) |
 | `inspect_econ._registry` | The entry point that lets `scout scan inspect_econ/<name>` resolve |
+| `.claude/skills/add-econ-benchmark` | The steps to add a benchmark, for a coding agent or a person |
 
 ## Not supported yet
 
 - **Other adapters.** Only CoffeeBench ships; Magentic Marketplace,
-  NegotiationArena and GovSim are not done.
+  NegotiationArena and GovSim are not done. There is no generic adapter for
+  benchmarks whose runs are already Inspect `.eval` logs (reading market events
+  from their tool calls).
 - **Other detectors.** `commitments` (proposal, accept, deliver and pay chains;
   reneging) and `belief_vs_truth` are not built. Neither are pass-through and
   toll-processing loops, or price convergence across sellers. The business

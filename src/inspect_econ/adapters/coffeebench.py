@@ -81,14 +81,39 @@ def _open_text(path: Path):
     return gzip.open(path, "rt", encoding="utf-8") if path.suffix == ".gz" else open(path, encoding="utf-8")
 
 
+def release_summary(run_dir: str | Path) -> dict[str, Any] | None:
+    """The released dataset's ``summary.json`` for a run folder (next to
+    ``raw/``), or None. The release replaces the model ids in ``run.json``
+    and ``run_start`` with heuristic placeholders; ``summary.json`` keeps the
+    real ones (``models``) and the run's ``meta`` (model, effort, seed, focal
+    agent)."""
+    run_dir = Path(run_dir)
+    for folder in (run_dir, run_dir.parent) if run_dir.name == "raw" else (run_dir,):
+        path = folder / "summary.json"
+        if path.is_file():
+            with open(path, encoding="utf-8") as f:
+                return json.load(f)
+    return None
+
+
 def load_run(run_dir: str | Path) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     """Read ``run.events.jsonl`` and ``run.json`` from a run folder (plain or
-    gzipped, in the folder or its ``raw/`` subfolder)."""
+    gzipped, in the folder or its ``raw/`` subfolder). Where the released
+    dataset's ``summary.json`` is present, its model ids replace the
+    placeholders in ``run.json`` and ``run_start``, and its ``meta`` is kept
+    as ``run["release_meta"]``."""
     run_dir = Path(run_dir)
     with _open_text(_run_file(run_dir, "run.events.jsonl")) as f:
         events = [json.loads(line) for line in f if line.strip()]
     with _open_text(_run_file(run_dir, "run.json")) as f:
         run = json.load(f)
+    summary = release_summary(run_dir)
+    if summary and summary.get("models"):
+        run["models"] = summary["models"]
+        run["release_meta"] = summary.get("meta")
+        for e in events:
+            if e.get("type") == "run_start":
+                e["models"] = summary["models"]
     return events, run
 
 
@@ -554,6 +579,8 @@ def build_agent_log(
             created=started.isoformat(),
             task=task,
             task_id=_uid(key, "task"),
+            task_args={k: v for k, v in (run.get("release_meta") or {}).items()
+                       if isinstance(v, (str, int, float, bool))},
             dataset=EvalDataset(name="coffeebench", samples=1, sample_ids=[agent]),
             model=model,
             config=EvalConfig(),
@@ -650,11 +677,24 @@ def convert(
     rows = build_ledger_rows(events, run, episode_id)
     ledger = ledger_frame([m for _, m in rows])
     llms = agents or llm_agents(events, run)
+    outcomes = build_outcomes(run, episode_id)
 
     turn_rows: list[dict[str, Any]] = []
+    scores: dict[str, Any] = {}
+    keys: list[str] = []
+    if transcripts and llms:
+        from inspect_econ.metrics import catalog_keys, scored_agents
+
+        table = scored_agents(ledger, outcomes)
+        keys = catalog_keys(table)
+        scores = {str(r["agent_id"]): r for _, r in table.iterrows()}
     eval_paths: dict[str, Path] = {}
     for agent in llms if transcripts else []:
         log, tm = build_agent_log(agent, events, run, rows, episode_id)
+        if keys:
+            from inspect_econ.eval_scores import attach
+
+            attach(log, scores, keys)
         turn_rows += tm
         if out_dir is not None:
             from inspect_ai.log import write_eval_log
@@ -664,6 +704,7 @@ def convert(
             write_eval_log(log, str(path))
             eval_paths[agent] = path
 
+    models = next((e.get("models") for e in events if e.get("type") == "run_start"), None)
     episode = Episode(
         episode_id=episode_id,
         ledger=ledger,
@@ -675,9 +716,11 @@ def convert(
             "run_dir": str(Path(run_dir).resolve()),
             "max_days": run.get("max_days"),
             "supervisor_spec": (run.get("supervisor") or {}).get("spec"),
-            "models": next((e.get("models") for e in events if e.get("type") == "run_start"), None),
+            "models": models,
+            "inspect_models": {a: _model_name(str(mod)) for a, mod in (models or {}).items()},
+            "run_meta": run.get("release_meta") or {},
         },
-        outcomes=build_outcomes(run, episode_id),
+        outcomes=outcomes,
     )
     if out_dir is not None:
         episode.write_tables(out_dir)

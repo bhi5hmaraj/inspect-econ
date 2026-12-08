@@ -114,8 +114,30 @@ def _dashboard(args: argparse.Namespace) -> int:
     return 0
 
 
+def _eval_logs(args: argparse.Namespace) -> int:
+    from inspect_econ.eval_scores import write_eval_logs
+
+    paths = write_eval_logs(args.paths, args.out, agents=args.agent)
+    print(f"{len(paths)} .eval logs with business-metric scores -> {args.out}")
+    print(f"view them: inspect view --log-dir {args.out}")
+    return 0
+
+
 def register(sub) -> None:
     """Add the analysis subcommands to the top-level subparsers."""
+    p = sub.add_parser(
+        "eval-logs",
+        help="write .eval logs whose scores are the business metrics, for inspect view (free)",
+        description="One .eval log per (run, agent) with each business metric as an Inspect score, "
+        "named and coloured for the log viewer. Where convert wrote the agent's transcript, the log is "
+        "that transcript with the scores added; otherwise it holds the scores alone. Open them with "
+        "inspect view, or read them with inspect_ai.analysis.evals_df / samples_df and Inspect Viz.",
+    )
+    p.add_argument("paths", nargs="+", help="convert --out folders")
+    p.add_argument("--out", required=True, help="folder for the .eval logs")
+    p.add_argument("--agent", action="append", help="only these agents (repeatable; default: all)")
+    p.set_defaults(func=_eval_logs)
+
     p = sub.add_parser(
         "dashboard",
         help="write a one-file HTML dashboard of the business metrics (free, no model calls)",
