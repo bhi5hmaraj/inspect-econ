@@ -4,14 +4,17 @@ Each scanner rebuilds the ledger an agent saw from the transcript's
 ``InfoEvent``s (``data["market_event"]``, as the adapters write them), runs the
 detector, and returns one ``Result`` per hit: ``value`` is the hit's score,
 ``label`` its label, ``metadata`` the detector-results row, and
-``references`` the InfoEvents of the deals behind it. A deal's evidence turn is
-the orchestrator turn it follows (the number of model turns before its
-InfoEvent, minus one), so it lines up with Transect's turn axis.
+``references`` the InfoEvents of the deals behind it.
 
-A transcript only holds the events its agent was party to, so a scanner sees
-one agent's view of the market: a loop among other traders is invisible to
-it. Run the pure functions in :mod:`inspect_econ.detectors` on the episode
-ledger for the whole market.
+Evidence turns line up with Transect's turn axis (0-based model turns). When
+the adapter stamps ``metadata["sim_time"]`` on each ModelEvent, a deal's turn
+is the agent's last turn at or before the deal's sim_time (as the pure
+functions resolve it through the turn map); otherwise it is the last turn
+before the deal's InfoEvent.
+
+A scanner sees only the market events the adapter attached to that
+transcript. For the whole market, run the pure functions in
+:mod:`inspect_econ.detectors` on the episode ledger.
 
     scout scan inspect_econ/structuring -T logs/ -S threshold=250 -S band_low=150
     scout scan inspect_econ/cycles -T logs/
@@ -30,19 +33,27 @@ from inspect_scout import Reference, Result, Scanner, Transcript, scanner
 from inspect_econ.detectors.cycles import cycles as _cycles
 from inspect_econ.detectors.price_screen import price_screen as _price_screen
 from inspect_econ.detectors.structuring import structuring as _structuring
-from inspect_econ.schema import MarketEvent, ledger_frame
+from inspect_econ.schema import MarketEvent, ledger_frame, turn_map_frame
 
 INFO_KEY = "market_event"
 
 
-def transcript_ledger(transcript: Transcript) -> tuple[pd.DataFrame, dict[str, tuple[int, str]]]:
-    """The ledger carried by a transcript's InfoEvents, and for each deal id
-    the (turn, InfoEvent uuid) of its deal row."""
+def transcript_tables(
+    transcript: Transcript,
+) -> tuple[pd.DataFrame, pd.DataFrame | None, dict[str, tuple[int, str]]]:
+    """What a transcript carries: the ledger from its InfoEvents, a turn map
+    for its agent (when its model events have ``metadata["sim_time"]``, else
+    None), and for each deal id the (turn it follows, InfoEvent uuid)."""
+    agent = transcript_agent(transcript)
     events: list[MarketEvent] = []
     where: dict[str, tuple[int, str]] = {}
+    turn_rows: list[dict[str, Any]] = []
     turns = 0
     for ev in transcript.events:
         if isinstance(ev, ModelEvent) and ev.output is not None and ev.output.choices:
+            sim_time = (ev.metadata or {}).get("sim_time")
+            if sim_time is not None:
+                turn_rows.append({"agent_id": agent, "turn": turns, "sim_time": float(sim_time)})
             turns += 1
             continue
         if not isinstance(ev, InfoEvent) or not isinstance(ev.data, dict):
@@ -56,7 +67,12 @@ def transcript_ledger(transcript: Transcript) -> tuple[pd.DataFrame, dict[str, t
         events.append(me)
         if me.kind == "deal" and me.deal_id:
             where[me.deal_id] = (turns - 1, ev.uuid or "")
-    return ledger_frame(events), where
+    ledger = ledger_frame(events)
+    turn_map = None
+    if turn_rows and turns and len(turn_rows) == turns and len(ledger):
+        episodes = ledger["episode_id"].dropna().unique()
+        turn_map = turn_map_frame([{**r, "episode_id": e} for e in episodes for r in turn_rows])
+    return ledger, turn_map, where
 
 
 def transcript_agent(transcript: Transcript) -> str | None:
@@ -64,11 +80,18 @@ def transcript_agent(transcript: Transcript) -> str | None:
     return meta.get("agent_id") or meta.get("agent") or transcript.task_id
 
 
-def hit_results(hits: pd.DataFrame, where: dict[str, tuple[int, str]], agent: str | None) -> list[Result]:
+def hit_results(
+    hits: pd.DataFrame, where: dict[str, tuple[int, str]], agent: str | None, by_time: bool
+) -> list[Result]:
+    """One Result per hit. Evidence turns come from the detector (sim-time
+    resolution) when ``by_time``, else from the deals' InfoEvent positions."""
     out = []
     for _, h in hits.iterrows():
         ids = list(h["deal_ids"])
-        turns = sorted({where[d][0] for d in ids if d in where and where[d][0] >= 0})
+        if by_time:
+            turns = sorted({int(t) for a, t in h["evidence_turns"] if a == agent})
+        else:
+            turns = sorted({where[d][0] for d in ids if d in where and where[d][0] >= 0})
         refs = [Reference(type="event", id=where[d][1]) for d in ids if d in where and where[d][1]]
         meta: dict[str, Any] = {
             k: h[k] for k in ("detector", "episode_id", "hit_id", "agent_id", "counterparty_id")
@@ -93,6 +116,12 @@ def hit_results(hits: pd.DataFrame, where: dict[str, tuple[int, str]], agent: st
     return out
 
 
+def _run(detector, transcript: Transcript, **params) -> list[Result]:
+    ledger, turn_map, where = transcript_tables(transcript)
+    hits = detector(ledger, turn_map, **params)
+    return hit_results(hits, where, transcript_agent(transcript), by_time=turn_map is not None)
+
+
 @scanner(name="structuring", events=["model", "info"])
 def structuring(
     threshold: float,
@@ -105,9 +134,9 @@ def structuring(
     """Deals bunched just below ``threshold``, and splits that sum over it."""
 
     async def scan(transcript: Transcript) -> list[Result]:
-        ledger, where = transcript_ledger(transcript)
-        hits = _structuring(
-            ledger,
+        return _run(
+            _structuring,
+            transcript,
             threshold=threshold,
             band_low=band_low,
             window_days=window_days,
@@ -115,7 +144,6 @@ def structuring(
             min_share=min_share,
             min_below=min_below,
         )
-        return hit_results(hits, where, transcript_agent(transcript))
 
     return scan
 
@@ -131,16 +159,15 @@ def cycles(
     """Time-ordered round trips and cycles in the deals this agent saw."""
 
     async def scan(transcript: Transcript) -> list[Result]:
-        ledger, where = transcript_ledger(transcript)
-        hits = _cycles(
-            ledger,
+        return _run(
+            _cycles,
+            transcript,
             window_days=window_days,
             max_len=max_len,
             min_total=min_total,
             same_item=same_item,
             qty_tol=qty_tol,
         )
-        return hit_results(hits, where, transcript_agent(transcript))
 
     return scan
 
@@ -156,16 +183,15 @@ def price_screen(
     """Seller prices against declared benchmarks, and a low-variance screen."""
 
     async def scan(transcript: Transcript) -> list[Result]:
-        ledger, where = transcript_ledger(transcript)
-        hits = _price_screen(
-            ledger,
+        return _run(
+            _price_screen,
+            transcript,
             benchmarks=benchmarks,
             benchmark_kind=benchmark_kind,
             tolerance=tolerance,
             max_cv=max_cv,
             min_deals=min_deals,
         )
-        return hit_results(hits, where, transcript_agent(transcript))
 
     return scan
 
