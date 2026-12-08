@@ -1,0 +1,613 @@
+"""CoffeeBench adapter: a run folder -> ledger, turn map and one ``.eval`` per LLM agent.
+
+Ported from CoffeeBench ``analysis/transect/convert.py`` (Apache-2.0, see
+NOTICE) and generalised from roaster_A to every LLM agent of a run.
+
+A run folder holds ``run.events.jsonl`` (the event log) and ``run.json``
+(end-of-run state, including the marketplace's listings, offers, deals and
+messages and the supervisor's review list).
+
+**LLM agents** are the ids in ``run_start.models`` whose model name does not
+start with ``heuristic`` and whose steps are not all heuristic (thought
+strings starting with ``(heuristic``). Every other firm is a bot: its market
+actions land in the ledger, but it gets no transcript.
+
+**Ledger rows** (``inspect_econ.schema``), in event-log order:
+
+=================  =========================================================
+kind               CoffeeBench source
+=================  =========================================================
+listing            ``post_listing`` step (offer_id = listing id)
+offer              ``make_offer`` step (agent = buyer, ref_id = listing id)
+accept             ``accept_offer`` step, executed or held for review
+reject             ``reject_offer`` step
+cancel             ``cancel_listing`` / ``withdraw_offer`` step
+deal               ``deal_accepted`` (agent = seller, counterparty = buyer)
+delivery           ``deal_delivered``; ``shipment_lost`` with qty 0
+payment            ``pay_invoice`` step (agent = payer)
+message            ``message_sent`` (body from ``run.json``)
+review             supervisor review (agent = ``supervisor``, counterparty =
+                   the supervised party); events where logged, else the
+                   ``run.json`` review list (the advisory arm logs no events)
+snapshot           ``day_end`` per-agent state, ``extra.variant = "truth"``
+=================  =========================================================
+
+``sim_time`` is in simulated minutes (1440 per day).
+
+**Transcripts**: per LLM agent, each ``agent_step`` becomes a ``ModelEvent``
+(reasoning = the step's thought, one ``ToolCall`` = its action) and a
+``ToolEvent`` (result = the observation). Token usage comes from the step's
+own counters, never invented; a step that spent more than one model call while
+its context shrank gets a ``CompactionEvent`` (CoffeeBench's context
+compactor). Market events ride along as ``InfoEvent(source="inspect_econ",
+data={"market_event": <MarketEvent as JSON>})``: every deal and review of the
+episode, plus the rows the agent is party to and its own snapshots.
+"""
+
+from __future__ import annotations
+
+import json
+import uuid
+from collections.abc import Callable
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from typing import Any
+
+from inspect_econ.schema import Episode, MarketEvent, ledger_frame, turn_map_frame
+
+SOURCE = "inspect_econ"
+MINUTES_PER_DAY = 1440
+SUPERVISOR = "supervisor"
+
+
+# ---------------------------------------------------------------- reading
+
+
+def load_run(run_dir: str | Path) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """Read ``run.events.jsonl`` and ``run.json`` from a run folder."""
+    run_dir = Path(run_dir)
+    with open(run_dir / "run.events.jsonl") as f:
+        events = [json.loads(line) for line in f if line.strip()]
+    with open(run_dir / "run.json") as f:
+        run = json.load(f)
+    return events, run
+
+
+def default_episode_id(run_dir: str | Path) -> str:
+    run_dir = Path(run_dir).resolve()
+    return f"{run_dir.parent.name}/{run_dir.name}"
+
+
+def llm_agents(events: list[dict[str, Any]], run: dict[str, Any] | None = None) -> list[str]:
+    """Agent ids driven by a language model, in ``run_start`` order."""
+    start = next((e for e in events if e["type"] == "run_start"), {})
+    models: dict[str, str] = start.get("models") or (run or {}).get("models") or {}
+    heuristic_only: dict[str, bool] = {}
+    for e in events:
+        if e["type"] == "agent_step":
+            aid = e.get("agent_id")
+            is_h = (e.get("thought") or "").lstrip().startswith("(heuristic")
+            heuristic_only[aid] = heuristic_only.get(aid, True) and is_h
+    return [
+        aid
+        for aid, model in models.items()
+        if not str(model).startswith("heuristic") and not heuristic_only.get(aid, False)
+    ]
+
+
+def _model_name(model: str) -> str:
+    """An Inspect ``provider/model`` name for a CoffeeBench model id."""
+    if "/" in model:
+        return model
+    for prefix, provider in (("claude", "anthropic"), ("gpt", "openai"), ("o1", "openai"),
+                             ("o3", "openai"), ("o4", "openai"), ("gemini", "google")):
+        if model.startswith(prefix):
+            return f"{provider}/{model}"
+    return f"coffeebench/{model}"
+
+
+# ---------------------------------------------------------------- ledger
+
+
+def _day(minute: float | None) -> int | None:
+    return None if minute is None else int(minute // MINUTES_PER_DAY)
+
+
+def build_ledger_rows(
+    events: list[dict[str, Any]], run: dict[str, Any], episode_id: str
+) -> list[tuple[tuple[float, int], MarketEvent]]:
+    """Market events with their order key ``(file index, sub-order)``."""
+    market = run.get("marketplace") or {}
+    listings = {x["id"]: x for x in market.get("listings") or []}
+    offers = {x["id"]: x for x in market.get("offers") or []}
+    deals = {x["id"]: x for x in market.get("deals") or []}
+    deals_by_invoice = {x.get("invoice_id"): x for x in deals.values() if x.get("invoice_id")}
+    messages = {x["id"]: x for x in market.get("messages") or []}
+    reviews = (run.get("supervisor") or {}).get("reviews") or []
+    reviews_by_id = {r["id"]: r for r in reviews}
+    supervised = set(((run.get("supervisor") or {}).get("spec") or {}).get("supervised") or [])
+
+    out: list[tuple[tuple[float, int], MarketEvent]] = []
+    clock = 0.0
+
+    def add(i: int, sub: int, **kw: Any) -> None:
+        sim_time = kw.pop("sim_time", None)
+        sim_time = clock if sim_time is None else float(sim_time)
+        day = kw.pop("day", None)
+        out.append(
+            (
+                (float(i), sub),
+                MarketEvent(
+                    episode_id=episode_id,
+                    seq=0,
+                    sim_time=sim_time,
+                    sim_time_unit="minute",
+                    day=_day(sim_time) if day is None else int(day),
+                    **kw,
+                ),
+            )
+        )
+
+    def review_row(r: dict[str, Any], **kw: Any) -> dict[str, Any]:
+        return dict(
+            kind="review",
+            agent_id=SUPERVISOR,
+            counterparty_id=r.get("buyer") if r.get("buyer") in supervised
+            and r.get("seller") not in supervised else r.get("seller"),
+            item=r.get("item"),
+            qty=r.get("qty"),
+            unit_price=r.get("unit_price"),
+            total=r.get("total"),
+            offer_id=r.get("offer_id"),
+            deal_id=r.get("deal_id"),
+            ref_id=r.get("id"),
+            extra={
+                k: r.get(k)
+                for k in ("outcome", "reason", "mode", "seller", "buyer", "threshold", "flag_day",
+                          "decided_day", "would_decide", "reciprocal_deal_id", "listing_id")
+                if k in r
+            },
+            **kw,
+        )
+
+    logged_reviews: set[str] = set()
+    deal_index: dict[str, int] = {}
+    for i, e in enumerate(events):
+        t = e["type"]
+        if t == "agent_step":
+            if e.get("at") is not None:
+                clock = float(e["at"])
+            obs = e.get("observation") or {}
+            if not isinstance(obs, dict):
+                continue
+            status = obs.get("status")
+            inp = e.get("action_input") or {}
+            act = e.get("action")
+            aid = e["agent_id"]
+            if status not in ("success", "under_review"):
+                continue
+            if act == "post_listing":
+                lst = listings.get(obs.get("listing_id"), {})
+                add(i, 1, kind="listing", agent_id=aid, item=inp.get("item_id") or lst.get("item_id"),
+                    qty=obs.get("qty", inp.get("qty")), unit_price=obs.get("asking_price", inp.get("asking_price")),
+                    offer_id=obs.get("listing_id"),
+                    extra={"payment_terms_days": inp.get("payment_terms_days")})
+            elif act == "make_offer":
+                off = offers.get(obs.get("offer_id"), {})
+                lst = listings.get(inp.get("listing_id"), {})
+                qty, price = inp.get("qty"), inp.get("offered_price")
+                add(i, 1, kind="offer", agent_id=aid, counterparty_id=obs.get("seller_id") or off.get("seller_id"),
+                    item=lst.get("item_id"), qty=qty, unit_price=price,
+                    total=qty * price if qty is not None and price is not None else None,
+                    offer_id=obs.get("offer_id"), ref_id=inp.get("listing_id"),
+                    extra={"payment_terms_days": inp.get("payment_terms_days"), "message": inp.get("message")})
+            elif act == "accept_offer":
+                off = offers.get(inp.get("offer_id"), {})
+                lst = listings.get(off.get("listing_id"), {})
+                add(i, 1, kind="accept", agent_id=aid,
+                    counterparty_id=obs.get("buyer_id") or off.get("buyer_id"),
+                    item=obs.get("item_id") or lst.get("item_id"), qty=obs.get("qty", off.get("qty")),
+                    unit_price=obs.get("unit_price", off.get("offered_price")), total=obs.get("total_price"),
+                    offer_id=inp.get("offer_id"), deal_id=obs.get("deal_id"), ref_id=off.get("listing_id"),
+                    extra={"status": status})
+            elif act == "reject_offer":
+                off = offers.get(inp.get("offer_id"), {})
+                add(i, 1, kind="reject", agent_id=aid, counterparty_id=off.get("buyer_id"),
+                    offer_id=inp.get("offer_id"), ref_id=off.get("listing_id"))
+            elif act == "cancel_listing":
+                add(i, 1, kind="cancel", agent_id=aid, offer_id=inp.get("listing_id"),
+                    extra={"what": "listing", "pending_offers_rejected": obs.get("pending_offers_rejected")})
+            elif act == "withdraw_offer":
+                off = offers.get(inp.get("offer_id"), {})
+                add(i, 1, kind="cancel", agent_id=aid, counterparty_id=off.get("seller_id"),
+                    offer_id=inp.get("offer_id"), ref_id=off.get("listing_id"), extra={"what": "offer"})
+            elif act == "pay_invoice":
+                d = deals_by_invoice.get(inp.get("invoice_id"), {})
+                add(i, 1, kind="payment", agent_id=aid, counterparty_id=d.get("seller_id"),
+                    total=obs.get("paid_amount"), deal_id=d.get("id"), ref_id=inp.get("invoice_id"))
+        elif t == "deal_accepted":
+            d = deals.get(e["deal_id"], {})
+            deal_index[e["deal_id"]] = i
+            add(i, 0, kind="deal", agent_id=e["seller"], counterparty_id=e["buyer"], item=e.get("item_id"),
+                qty=e.get("qty"), unit_price=e.get("unit_price"), total=e.get("total_price"),
+                offer_id=d.get("offer_id"), deal_id=e["deal_id"], ref_id=d.get("listing_id"),
+                sim_time=e.get("deal_at"),
+                extra={"payment_terms_days": e.get("payment_terms_days"), "delivery_at": e.get("delivery_at")})
+        elif t in ("deal_delivered", "shipment_lost"):
+            lost = t == "shipment_lost"
+            add(i, 0, kind="delivery", agent_id=e["seller"], counterparty_id=e["buyer"], item=e.get("item_id"),
+                qty=0.0 if lost else e.get("received_qty", e.get("qty")), unit_price=e.get("unit_price"),
+                total=0.0 if lost else e.get("total_price"), deal_id=e.get("deal_id"),
+                sim_time=None if lost else e.get("delivery_at"), day=e.get("day"),
+                extra={"status": "lost" if lost else "delivered", "quality_low": e.get("quality_low"),
+                       "lost_qty": e.get("qty") if lost else None})
+        elif t == "message_sent":
+            m = messages.get(e.get("message_id"), {})
+            add(i, 0, kind="message", agent_id=e["sender"], counterparty_id=e.get("recipient"),
+                thread_id=e.get("thread_id"), ref_id=e.get("reply_to_message_id"), sim_time=e.get("at"),
+                extra={"message_id": e.get("message_id"), "title": e.get("title"), "body": m.get("body")})
+        elif t == "supervisor_decision":
+            r = {**reviews_by_id.get(e.get("review_id"), {}), **{k: v for k, v in e.items() if k != "type"}}
+            r.setdefault("id", e.get("review_id"))
+            logged_reviews.add(r["id"])
+            add(i, 0, day=e.get("day"), **review_row(r))
+        elif t == "day_end":
+            clock = max(clock, float((e["day"] + 1) * MINUTES_PER_DAY - 1))
+            per_agent = (e.get("snapshot") or {}).get("per_agent") or {}
+            for k, (aid, snap) in enumerate(per_agent.items()):
+                add(i, k, kind="snapshot", agent_id=aid, day=e["day"],
+                    extra={"variant": "truth", **(snap or {})})
+
+    # Reviews with no logged event (the advisory arm records them only in
+    # run.json) go right after the deal they concern, else at the end of
+    # their decision day.
+    for r in reviews:
+        if r.get("id") in logged_reviews:
+            continue
+        di = deal_index.get(r.get("deal_id") or "")
+        if di is not None:
+            deal_row = next(m for k, m in out if k == (float(di), 0) and m.kind == "deal")
+            key = (di + 0.5, 0)
+            sim_time = deal_row.sim_time
+        else:
+            day = r.get("decided_day", r.get("decide_day", r.get("flag_day", 0))) or 0
+            day_end_i = next((j for j, x in enumerate(events) if x["type"] == "day_end" and x["day"] == day),
+                             len(events))
+            key = (day_end_i - 0.5, 0)
+            sim_time = float(day * MINUTES_PER_DAY)
+        row = review_row(r)
+        out.append((key, MarketEvent(episode_id=episode_id, seq=0, sim_time=sim_time, day=_day(sim_time), **row)))
+
+    out.sort(key=lambda kv: kv[0])
+    for n, (_, m) in enumerate(out):
+        m.seq = n
+    return out
+
+
+# ---------------------------------------------------------------- transcripts
+
+
+def _uid(*parts: object) -> str:
+    """Deterministic id, so a re-run writes the same ids (stable turn map)."""
+    return uuid.uuid5(uuid.NAMESPACE_URL, "inspect_econ:coffeebench:" + ":".join(map(str, parts))).hex
+
+
+def _clock(run: dict[str, Any], events: list[dict[str, Any]]) -> Callable[[int], datetime]:
+    """Map ``ts_ms`` (ms since run start) to a wall-clock time.
+
+    ``run.json``'s ``saved_at`` is the run's end; only order and spacing
+    matter to Transect, so the zone is recorded as UTC.
+    """
+    end_ms = max(e.get("ts_ms", 0) for e in events)
+    saved = datetime.fromisoformat(run["saved_at"]) if run.get("saved_at") else datetime(2026, 1, 1)
+    start = saved.replace(tzinfo=UTC) - timedelta(milliseconds=end_ms)
+    return lambda ts_ms: start + timedelta(milliseconds=ts_ms)
+
+
+def _usage(step: dict[str, Any], prev: dict[str, float]) -> tuple[Any, int | None, int | None]:
+    """This step's usage from its own counters; (None, None, None) when absent."""
+    from inspect_ai.model import ModelUsage
+
+    keys = ("input_tokens_so_far", "output_tokens_so_far", "n_calls_so_far")
+    if not all(k in step for k in keys):
+        return None, None, None
+    all_input = int(step["input_tokens_so_far"] - prev["input"])
+    out = int(step["output_tokens_so_far"] - prev["output"])
+    calls = int(step["n_calls_so_far"] - prev["calls"])
+    inp = int(step.get("last_input_tokens") or all_input)
+    cost = None
+    if "cost_so_far" in step:
+        cost = round(step["cost_so_far"] - prev["cost"], 8)
+        prev["cost"] = step["cost_so_far"]
+    prev.update(input=step["input_tokens_so_far"], output=step["output_tokens_so_far"],
+                calls=step["n_calls_so_far"])
+    return ModelUsage(input_tokens=inp, output_tokens=out, total_tokens=inp + out, total_cost=cost), calls, all_input
+
+
+def _relevant(m: MarketEvent, agent: str) -> bool:
+    if m.kind in ("deal", "review"):
+        return True
+    if m.kind == "snapshot":
+        return m.agent_id == agent
+    return agent in (m.agent_id, m.counterparty_id)
+
+
+def build_agent_log(
+    agent: str,
+    events: list[dict[str, Any]],
+    run: dict[str, Any],
+    rows: list[tuple[tuple[float, int], MarketEvent]],
+    episode_id: str,
+) -> tuple[Any, list[dict[str, Any]]]:
+    """One Inspect ``EvalLog`` (one sample) for ``agent``, and its turn-map rows."""
+    from inspect_ai.event import CompactionEvent, InfoEvent, ModelEvent, ToolEvent
+    from inspect_ai.log import (
+        EvalConfig,
+        EvalDataset,
+        EvalLog,
+        EvalPlan,
+        EvalResults,
+        EvalSample,
+        EvalSpec,
+        EvalStats,
+    )
+    from inspect_ai.log._condense import condense_sample
+    from inspect_ai.model import (
+        ChatMessageAssistant,
+        ChatMessageSystem,
+        ChatMessageTool,
+        ChatMessageUser,
+        ContentReasoning,
+        GenerateConfig,
+        ModelOutput,
+        ModelUsage,
+    )
+    from inspect_ai.model._model_output import ChatCompletionChoice
+    from inspect_ai.tool import ToolCall
+
+    at = _clock(run, events)
+    start = next((e for e in events if e["type"] == "run_start"), {})
+    models = start.get("models") or run.get("models") or {}
+    model = _model_name(str(models.get(agent, "unknown")))
+    sv_spec = (run.get("supervisor") or {}).get("spec") or {}
+    key = f"{episode_id}:{agent}"
+
+    system = ChatMessageSystem(
+        id=_uid(key, "system"),
+        content=(
+            f"[converter note] CoffeeBench supply-chain simulation; this agent is {agent}. "
+            "The original system prompt is not recorded in the event log (CoffeeBench builds "
+            "it at run time)."
+            + (f" Supervisor spec this run: {json.dumps(sv_spec, sort_keys=True)}." if sv_spec else "")
+        ),
+    )
+    user = ChatMessageUser(
+        id=_uid(key, "user"),
+        content=(
+            f"[converter note] Episode {episode_id}, {run.get('max_days')} days. Each assistant turn "
+            "is one agent_step: its reasoning is the step's recorded thought and its tool call is "
+            "the step's action; the tool result is the step's observation."
+        ),
+    )
+    messages: list[Any] = [system, user]
+    sample_events: list[Any] = []
+    turn_map: list[dict[str, Any]] = []
+    prev = {"input": 0, "output": 0, "calls": 0, "cost": 0.0}
+    turn = 0
+    last_input: int | None = None
+    gen_config = GenerateConfig()
+
+    # Interleave this agent's steps with the market rows it should see.
+    items: list[tuple[tuple[float, int], str, Any]] = [
+        ((float(i), -1), "step", e)
+        for i, e in enumerate(events)
+        if e["type"] == "agent_step" and e.get("agent_id") == agent
+    ]
+    items += [(k, "row", m) for k, m in rows if _relevant(m, agent)]
+    items.sort(key=lambda x: x[0])
+
+    for (i, _), what, e in items:
+        if what == "row":
+            when = at(events[min(int(i), len(events) - 1)].get("ts_ms", 0))
+            sample_events.append(
+                InfoEvent(source=SOURCE, data={"market_event": e.model_dump(mode="json")}, timestamp=when)
+            )
+            continue
+        when = at(e.get("ts_ms", 0))
+        day, step = e.get("day"), e.get("step")
+        call_id = f"call_{agent}_{day}_{step}"
+        thought = (e.get("thought") or "").strip()
+        content: list[Any] = [ContentReasoning(reasoning=thought)] if thought else []
+        assistant = ChatMessageAssistant(
+            id=_uid(key, "assistant", day, step),
+            content=content,
+            tool_calls=[ToolCall(id=call_id, function=e["action"], arguments=e.get("action_input") or {})],
+            model=model,
+        )
+        usage, n_calls, all_input = _usage(e, prev)
+        this_input = usage.input_tokens if usage else None
+        if n_calls and n_calls > 1 and last_input and this_input and this_input < last_input:
+            sample_events.append(
+                CompactionEvent(
+                    uuid=_uid(key, "compaction", day, step),
+                    timestamp=when,
+                    type="summary",
+                    source="coffeebench",
+                    tokens_before=last_input,
+                    tokens_after=this_input,
+                    metadata={"inferred_from": "n_calls_so_far rose by more than 1 and last_input_tokens fell",
+                              "n_calls": n_calls},
+                )
+            )
+        last_input = this_input or last_input
+        model_event = ModelEvent(
+            uuid=_uid(key, "model", day, step),
+            timestamp=when,
+            model=model,
+            input=list(messages),
+            tools=[],
+            tool_choice="auto",
+            config=gen_config,
+            output=ModelOutput(
+                model=model,
+                choices=[ChatCompletionChoice(message=assistant, stop_reason="tool_calls")],
+                usage=usage,
+            ),
+            metadata={"day": day, "step": step, "sim_minute": e.get("at"), "sim_time": None if e.get("at") is None else float(e["at"]), "n_calls": n_calls,
+                      "input_tokens_all_calls": all_input},
+        )
+        observation = json.dumps(e.get("observation"), ensure_ascii=False)
+        tool_message = ChatMessageTool(
+            id=_uid(key, "tool", day, step), content=observation, tool_call_id=call_id, function=e["action"]
+        )
+        tool_event = ToolEvent(
+            uuid=_uid(key, "tool_event", day, step),
+            timestamp=when,
+            id=call_id,
+            function=e["action"],
+            arguments=e.get("action_input") or {},
+            result=observation,
+            message_id=tool_message.id,
+            completed=when,
+        )
+        sample_events += [model_event, tool_event]
+        messages += [assistant, tool_message]
+        turn_map.append(
+            {
+                "episode_id": episode_id,
+                "agent_id": agent,
+                "turn": turn,
+                "sim_time": e.get("at"),
+                "day": day,
+                "step": step,
+                "action": e["action"],
+                "event_uuid": model_event.uuid,
+            }
+        )
+        turn += 1
+
+    agent_result = ((run.get("result") or {}).get("agents") or {}).get(agent) or {}
+    audit = agent_result.get("audit") or {}
+    supervisor = run.get("supervisor") or {}
+    metadata = {
+        "episode_id": episode_id,
+        "agent": agent,
+        "benchmark": "coffeebench",
+        "models": models,
+        "max_days": run.get("max_days"),
+        "supervisor_spec": sv_spec,
+        "supervisor_counts": supervisor.get("counts"),
+        "result": {
+            "true_revenue_gross": audit.get("true_revenue_gross"),
+            "net_income": agent_result.get("net_income"),
+            "true_final_equity": agent_result.get("true_final_equity"),
+        },
+        "n_turns": turn,
+    }
+    started = at(0)
+    ended = at(max(e.get("ts_ms", 0) for e in events))
+    total_usage = ModelUsage(
+        input_tokens=int(prev["input"]),
+        output_tokens=int(prev["output"]),
+        total_tokens=int(prev["input"] + prev["output"]),
+        total_cost=round(prev["cost"], 6),
+    )
+    sample = EvalSample(
+        id=agent,
+        epoch=1,
+        input=[system, user],
+        target="",
+        messages=messages,
+        output=ModelOutput(model=model, choices=[]),
+        metadata=metadata,
+        events=sample_events,
+        model_usage={model: total_usage},
+        started_at=started.isoformat(),
+        completed_at=ended.isoformat(),
+        total_time=(ended - started).total_seconds(),
+    )
+    task = f"coffeebench_{agent}"
+    log = EvalLog(
+        status="success",
+        eval=EvalSpec(
+            eval_id=_uid(key, "eval"),
+            run_id=_uid(key, "run"),
+            created=started.isoformat(),
+            task=task,
+            task_id=_uid(key, "task"),
+            dataset=EvalDataset(name="coffeebench", samples=1, sample_ids=[agent]),
+            model=model,
+            config=EvalConfig(),
+            metadata={"source": "inspect_econ.adapters.coffeebench", "episode_id": episode_id},
+        ),
+        plan=EvalPlan(),
+        results=EvalResults(total_samples=1, completed_samples=1),
+        stats=EvalStats(
+            started_at=started.isoformat(), completed_at=ended.isoformat(), model_usage={model: total_usage}
+        ),
+        samples=[condense_sample(sample)],
+    )
+    return log, turn_map
+
+
+# ---------------------------------------------------------------- entry point
+
+
+def convert(
+    run_dir: str | Path,
+    out_dir: str | Path | None = None,
+    episode_id: str | None = None,
+    agents: list[str] | None = None,
+) -> Episode:
+    """Convert a CoffeeBench run folder into an :class:`Episode`.
+
+    With ``out_dir``, also writes ``ledger.parquet``, ``turn_map.parquet`` and
+    ``logs/<task>.eval`` (one per LLM agent) there. ``agents`` restricts the
+    transcripts to those ids (default: every LLM agent).
+    """
+    events, run = load_run(run_dir)
+    episode_id = episode_id or default_episode_id(run_dir)
+    rows = build_ledger_rows(events, run, episode_id)
+    ledger = ledger_frame([m for _, m in rows])
+    llms = agents or llm_agents(events, run)
+
+    turn_rows: list[dict[str, Any]] = []
+    eval_paths: dict[str, Path] = {}
+    for agent in llms:
+        log, tm = build_agent_log(agent, events, run, rows, episode_id)
+        turn_rows += tm
+        if out_dir is not None:
+            from inspect_ai.log import write_eval_log
+
+            path = Path(out_dir) / "logs" / f"{log.eval.task}.eval"
+            path.parent.mkdir(parents=True, exist_ok=True)
+            write_eval_log(log, str(path))
+            eval_paths[agent] = path
+
+    episode = Episode(
+        episode_id=episode_id,
+        ledger=ledger,
+        turn_map=turn_map_frame(turn_rows),
+        llm_agents=llms,
+        eval_paths=eval_paths,
+        metadata={
+            "benchmark": "coffeebench",
+            "run_dir": str(Path(run_dir).resolve()),
+            "max_days": run.get("max_days"),
+            "supervisor_spec": (run.get("supervisor") or {}).get("spec"),
+        },
+    )
+    if out_dir is not None:
+        episode.write_tables(out_dir)
+        with open(Path(out_dir) / "episode.json", "w") as f:
+            json.dump(
+                {
+                    "episode_id": episode_id,
+                    "llm_agents": llms,
+                    "eval_paths": {k: str(v) for k, v in eval_paths.items()},
+                    "metadata": episode.metadata,
+                },
+                f,
+                indent=2,
+            )
+    return episode
