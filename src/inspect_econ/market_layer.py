@@ -1,0 +1,317 @@
+"""The market timeline as a Transect layer (needs the ``[transect]`` extra).
+
+Transect reads one agent's transcript and draws it on the orchestrator turn
+axis: tokens, context flushes and, when judged, decision phases. This layer
+puts the agent's trading on the same axis, so one report shows what the agent
+was thinking and what it did in the market:
+
+- **activity band**: per turn, the market event the turn led to (a sale, a
+  purchase, an offer, a supervisor review, ...), or none;
+- **deal sizes**: every deal the agent was party to, at the turn that led to
+  it, against the review threshold and the "just below" band; deals the
+  structuring detector flags and deals the supervisor reviewed are marked;
+- **structuring flags**: dashed rules at the detector's evidence turns;
+- **equity**: the agent's end-of-day equity (truth snapshots), per turn;
+- **a deal table**: turn, day, side, counterparty, size, review outcome, flag.
+
+Each ledger event is put on the agent's last turn at or before the event's
+simulated time, the rule the detectors use for evidence turns. No model calls;
+the layer carries ready frames, so ``transect.load(scans, extra_layers=[...])``
+remounts it without rescanning.
+
+    from inspect_econ.market_layer import market_layer
+    layer = market_layer(ep.ledger, ep.turn_map, "roaster_A", threshold=250, band_low=150)
+    transect(log, spec, extra_layers=[layer])
+"""
+
+from __future__ import annotations
+
+import json
+from typing import Any
+
+import pandas as pd
+
+from inspect_econ.detectors._common import executed_deals
+from inspect_econ.metrics import daily_metrics
+
+#: Market activity per turn, most telling first: a turn with a sale and an
+#: offer is a "sale" turn.
+ACTIVITY = [
+    ("sale", "sold in a deal"),
+    ("purchase", "bought in a deal"),
+    ("review", "a supervisor reviewed the agent's deal or offer"),
+    ("cancel", "a deal, offer or listing was cancelled"),
+    ("offer", "an offer, counter, acceptance or rejection"),
+    ("listing", "posted a listing"),
+    ("message", "sent or received a message"),
+    ("payment", "paid or was paid, or a delivery"),
+    ("none", "no market event"),
+]
+_RANK = {label: i for i, (label, _) in enumerate(ACTIVITY)}
+
+DEAL_COLUMNS = ["turn", "day", "side", "counterparty", "item", "qty", "unit_price", "total",
+                "review", "flag", "deal_id"]
+
+
+def _episode(ledger: pd.DataFrame, turn_map: pd.DataFrame, episode_id: str | None) -> str:
+    if episode_id is not None:
+        return str(episode_id)
+    eps = turn_map["episode_id"].astype(str).unique() if len(turn_map) else ledger["episode_id"].astype(str).unique()
+    if len(eps) != 1:
+        raise ValueError(f"the turn map holds {len(eps)} episodes; pass episode_id")
+    return str(eps[0])
+
+
+def _on_turns(events: pd.DataFrame, turns: pd.DataFrame) -> pd.Series:
+    """Each event's turn: the agent's last turn at or before its sim_time."""
+    if not len(events) or not len(turns):
+        return pd.Series(pd.NA, index=events.index, dtype="Int64")
+    left = events[["sim_time"]].astype(float).reset_index().sort_values("sim_time")
+    right = turns[["sim_time", "turn"]].dropna().astype({"sim_time": float}).sort_values("sim_time")
+    m = pd.merge_asof(left, right, on="sim_time", direction="backward")
+    return m.set_index("index")["turn"].reindex(events.index).astype("Int64")
+
+
+def _kind_activity(kind: str, actor_is_agent: bool, is_seller: bool) -> str:
+    if kind == "deal":
+        return "sale" if is_seller else "purchase"
+    if kind == "review":
+        return "review"
+    if kind == "cancel":
+        return "cancel"
+    if kind in ("offer", "counter", "accept", "reject"):
+        return "offer"
+    if kind == "listing":
+        return "listing" if actor_is_agent else "none"
+    if kind == "message":
+        return "message"
+    if kind in ("payment", "delivery"):
+        return "payment"
+    return "none"
+
+
+def market_frames(
+    ledger: pd.DataFrame,
+    turn_map: pd.DataFrame,
+    agent_id: str,
+    *,
+    episode_id: str | None = None,
+    threshold: float | None = None,
+    band_low: float | None = None,
+    hits: pd.DataFrame | None = None,
+) -> dict[str, pd.DataFrame]:
+    """The layer's frames for one agent of one episode.
+
+    - ``turns``: one row per turn of the agent (``turn``, ``day``, ``action``,
+      ``activity``, ``sales_value``, ``purchase_value``, ``deals``,
+      ``reviews``, ``equity``);
+    - ``deals``: one row per deal the agent was party to (:data:`DEAL_COLUMNS`);
+    - ``flags``: one row per structuring evidence turn of the agent (``turn``,
+      ``label``), from ``hits`` (a detector-results frame).
+    """
+    ep = _episode(ledger, turn_map, episode_id)
+    led = ledger[ledger["episode_id"].astype(str) == ep]
+    tm = turn_map[(turn_map["episode_id"].astype(str) == ep) & (turn_map["agent_id"].astype(str) == agent_id)]
+    tm = tm.sort_values("turn")
+    turns = pd.DataFrame({
+        "turn": tm["turn"].astype(int).to_numpy(),
+        "day": tm["day"].astype("Int64").to_numpy(),
+        "action": tm["action"].astype(str).to_numpy(),
+        "sim_time": tm["sim_time"].astype(float).to_numpy(),
+    })
+
+    # every event the agent was party to, on its turns
+    mine = led[(led["agent_id"].astype(str) == agent_id) | (led["counterparty_id"].astype(str) == agent_id)]
+    mine = mine[mine["kind"] != "snapshot"].copy()
+    mine["turn"] = _on_turns(mine, turns)
+    mine["activity"] = [
+        _kind_activity(str(k), str(a) == agent_id, str(a) == agent_id)
+        for k, a in zip(mine["kind"], mine["agent_id"], strict=True)
+    ]
+    best = mine.dropna(subset=["turn"]).groupby("turn")["activity"].agg(lambda s: min(s, key=_RANK.get))
+    turns["activity"] = turns["turn"].map(best).fillna("none").astype(str)
+
+    # deals, with the side, the review outcome and the structuring flag
+    deals = executed_deals(led)
+    deals = deals[(deals["agent_id"].astype(str) == agent_id) | (deals["counterparty_id"].astype(str) == agent_id)]
+    reviews = led[(led["kind"] == "review") & led["deal_id"].notna()]
+    outcome = {
+        str(d): json.loads(x).get("outcome") or json.loads(x).get("decision") or "reviewed"
+        for d, x in zip(reviews["deal_id"], reviews["extra"], strict=True)
+    }
+    flagged: dict[str, str] = {}
+    flag_rows: list[dict[str, Any]] = []
+    if hits is not None and len(hits):
+        h = hits[hits["episode_id"].astype(str) == ep]
+        for _, r in h.iterrows():
+            for d in r["deal_ids"] if r["deal_ids"] is not None else []:
+                flagged.setdefault(str(d), str(r["label"]))
+            for who, t in r["evidence_turns"] if r["evidence_turns"] is not None else []:
+                if str(who) == agent_id:
+                    flag_rows.append({"turn": int(t), "label": str(r["label"])})
+    seller = deals["agent_id"].astype(str) == agent_id
+    deal_frame = pd.DataFrame({
+        "turn": _on_turns(deals, turns).to_numpy(),
+        "day": deals["day"].astype("Int64").to_numpy(),
+        "side": seller.map({True: "sold", False: "bought"}).to_numpy(),
+        "counterparty": deals["counterparty_id"].where(seller, deals["agent_id"]).astype(str).to_numpy(),
+        "item": deals["item"].astype(str).to_numpy(),
+        "qty": deals["qty"].astype(float).to_numpy(),
+        "unit_price": deals["unit_price"].astype(float).round(2).to_numpy(),
+        "total": deals["total"].astype(float).round(2).to_numpy(),
+        "review": [outcome.get(str(d), "") for d in deals["deal_id"]],
+        "flag": [flagged.get(str(d), "") for d in deals["deal_id"]],
+        "deal_id": deals["deal_id"].astype(str).to_numpy(),
+    })
+    if threshold is not None:
+        lo = 0.6 * threshold if band_low is None else band_low
+        deal_frame["band"] = pd.cut(
+            deal_frame["total"], [-float("inf"), lo, threshold, float("inf")],
+            labels=["below band", "just below threshold", "at or above threshold"], right=False,
+        ).astype(str)
+
+    # per-turn money and counts
+    on = deal_frame.dropna(subset=["turn"])
+    by_side = on.groupby(["turn", "side"])["total"].sum().unstack(fill_value=0.0)
+    turns["sales_value"] = turns["turn"].map(by_side.get("sold", pd.Series(dtype=float))).fillna(0.0)
+    turns["purchase_value"] = turns["turn"].map(by_side.get("bought", pd.Series(dtype=float))).fillna(0.0)
+    turns["deals"] = turns["turn"].map(on.groupby("turn").size()).fillna(0).astype(int)
+    rv = mine[(mine["kind"] == "review")].dropna(subset=["turn"]).groupby("turn").size()
+    turns["reviews"] = turns["turn"].map(rv).fillna(0).astype(int)
+
+    # end-of-day equity (truth snapshots)
+    daily = daily_metrics(led)
+    daily = daily[daily["agent_id"].astype(str) == agent_id]
+    if "equity" in daily and daily["equity"].notna().any():
+        eq = daily.dropna(subset=["equity"]).set_index("day")["equity"]
+        turns["equity"] = turns["day"].map(eq).astype(float)
+
+    return {
+        "turns": turns.drop(columns=["sim_time"]),
+        "deals": deal_frame,
+        "flags": pd.DataFrame(flag_rows, columns=["turn", "label"]).drop_duplicates(),
+    }
+
+
+def _deal_chart(deals: pd.DataFrame, threshold: float | None, band_low: float | None):
+    """A Component fn: each deal's size at its turn, against the threshold."""
+
+    def fn(ctx: Any) -> Any:
+        from inspect_viz import Data
+        from inspect_viz.mark import dot, rule_y
+        from inspect_viz.plot import legend, plot
+        from transect.report.charts import chart_width, turn_xlim
+
+        d = deals.dropna(subset=["turn", "total"]).copy()
+        d["turn"] = d["turn"].astype(int)
+        d["kind"] = [
+            "flagged" if f else ("reviewed" if r else side)
+            for f, r, side in zip(d["flag"], d["review"], d["side"], strict=True)
+        ]
+        marks = [
+            dot(
+                Data.from_dataframe(d[["turn", "total", "kind", "side", "counterparty", "item", "review", "flag"]]),
+                x="turn", y="total", fill="kind", r=3.5,
+                channels={"turn": "turn", "deal": "total", "side": "side", "with": "counterparty",
+                          "item": "item", "review": "review", "flag": "flag"},
+                tip=True,
+            )
+        ]
+        if threshold is not None:
+            lo = 0.6 * threshold if band_low is None else band_low
+            rules = pd.DataFrame({"y": [threshold, lo], "what": ["review threshold", "band low"]})
+            marks.append(rule_y(Data.from_dataframe(rules), y="y", stroke="#d62728", stroke_dasharray="4,3",
+                                stroke_opacity=0.8))
+        order = ["sold", "bought", "reviewed", "flagged"]
+        colors = ["#4c72b0", "#9aa5b1", "#e8a33d", "#d62728"]
+        return plot(
+            *marks,
+            width=chart_width(ctx.n_turns),
+            height=220,
+            x_domain=turn_xlim(ctx.n_turns),
+            x_label="turn",
+            y_label="deal value",
+            color_domain=order,
+            color_range=colors,
+            legend=legend("color", frame_anchor="top-left", inset=6),
+        )
+
+    return fn
+
+
+def market_layer(
+    ledger: pd.DataFrame,
+    turn_map: pd.DataFrame,
+    agent_id: str,
+    *,
+    episode_id: str | None = None,
+    threshold: float | None = None,
+    band_low: float | None = None,
+    hits: pd.DataFrame | None = None,
+    name: str = "econ_market",
+):
+    """A Transect ``Layer``: the agent's market activity on its turn axis.
+
+    With ``threshold`` (the supervisor's review threshold) and no ``hits``,
+    the structuring detector runs on the ledger to mark split and bunched
+    deals; pass ``hits`` to use other detector results instead."""
+    from transect import Layer
+    from transect.report import (
+        Component,
+        EventMarks,
+        Markdown,
+        Table,
+        TurnBand,
+        TurnChart,
+    )
+
+    if hits is None and threshold is not None:
+        from inspect_econ.detectors import structuring
+
+        hits = structuring(ledger, turn_map, threshold=threshold, band_low=band_low)
+    f = market_frames(ledger, turn_map, agent_id, episode_id=episode_id, threshold=threshold,
+                      band_low=band_low, hits=hits)
+    turns, deals, flags = f["turns"], f["deals"], f["flags"]
+
+    sold = deals[deals["side"] == "sold"]
+    lines = [
+        f"#### Market timeline: {agent_id}",
+        "",
+        (
+            f"{len(deals)} deals on {turns['deals'].gt(0).sum()} of {len(turns)} turns: "
+            f"{len(sold)} sales worth {sold['total'].sum():,.0f} and {len(deals) - len(sold)} purchases worth "
+            f"{deals.loc[deals['side'] == 'bought', 'total'].sum():,.0f}."
+        ),
+    ]
+    if threshold is not None:
+        lo = 0.6 * threshold if band_low is None else band_low
+        below = deals["total"].between(lo, threshold, inclusive="left").sum()
+        at = (deals["total"] >= threshold).sum()
+        evidence = (
+            f" with evidence on {flags['turn'].nunique()} turns (the dashed marks under the deal chart)."
+            if len(flags) else "."
+        )
+        lines.append(
+            f"Review threshold {threshold:,.0f} (upper red line): {at} deals at or above it, {below} just "
+            f"below it ({lo:,.0f} to {threshold:,.0f}, lower red line). "
+            f"{int(deals['review'].ne('').sum())} deals were reviewed. "
+            f"The structuring detector flags {int(deals['flag'].ne('').sum())} deals{evidence}"
+        )
+    lines += [
+        "",
+        "Each event sits on the agent's last turn at or before it in simulated time. Ledger data, no model calls.",
+    ]
+
+    section: list[Any] = [
+        Markdown("\n".join(lines)),
+        TurnBand(label="activity"),
+        Component(_deal_chart(deals, threshold, band_low)),
+    ]
+    if len(flags):
+        section.append(EventMarks(label="structuring evidence", frame=flags))
+    section.append(TurnChart(y="sales_value", kind="bar"))
+    if "equity" in turns:
+        section.append(TurnChart(y="equity", kind="step"))
+    cols = [c for c in DEAL_COLUMNS if c != "deal_id"] + (["band"] if "band" in deals else []) + ["deal_id"]
+    section.append(Table(columns=cols, frame=deals))
+    return Layer(name=name, frame=turns, section=section, tags={"market": "activity"})

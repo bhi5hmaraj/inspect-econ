@@ -35,6 +35,32 @@ def _convert(args: argparse.Namespace) -> int:
     return 0
 
 
+def _market_layers(args: argparse.Namespace) -> list:
+    """The market timeline layer for ``args.logs``'s agent, from the convert
+    folder's ledger and turn map."""
+    from pathlib import Path
+
+    from inspect_econ.market_layer import market_layer
+    from inspect_econ.schema import read_ledger, read_turn_map
+    from inspect_econ.transect_runner import single_sample_id
+
+    log = Path(args.logs)
+    if not log.is_file():
+        raise SystemExit("--market needs a single .eval file (one agent's transcript)")
+    out = log.parent.parent
+    ledger_path = Path(args.ledger) if args.ledger else out / "ledger.parquet"
+    tm_path = Path(args.turn_map) if args.turn_map else out / "turn_map.parquet"
+    for path in (ledger_path, tm_path):
+        if not path.exists():
+            raise SystemExit(f"--market: {path} not found (pass --ledger / --turn-map)")
+    agent = args.agent or single_sample_id(log)
+    if agent is None:
+        raise SystemExit("--market: the log has several samples; pass --agent")
+    layer = market_layer(read_ledger(ledger_path), read_turn_map(tm_path), str(agent),
+                         threshold=args.threshold, band_low=args.band_low)
+    return [layer]
+
+
 def _transect(args: argparse.Namespace) -> int:
     from pathlib import Path
 
@@ -44,6 +70,7 @@ def _transect(args: argparse.Namespace) -> int:
         run_transect,
     )
 
+    layers = _market_layers(args) if args.market else None
     try:
         results, scans = run_transect(
             args.logs,
@@ -57,6 +84,7 @@ def _transect(args: argparse.Namespace) -> int:
             text_chars=args.text_chars,
             verify=not args.no_verify,
             title=args.title,
+            extra_layers=layers,
         )
     except SpendNotConfirmed as e:
         print(f"not run: {e}")
@@ -122,6 +150,15 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--text-chars", type=int, default=40_000, help="digest cap on each turn's reasoning")
     p.add_argument("--no-verify", action="store_true", help="skip Transect's second-round verifier")
     p.add_argument("--title")
+    p.add_argument(
+        "--market", action="store_true",
+        help="add the market timeline layer (the agent's deals, reviews and structuring flags on its "
+        "turn axis; free) from the convert folder's ledger and turn map",
+    )
+    p.add_argument("--threshold", type=float, help="--market: the supervisor's review threshold on a deal")
+    p.add_argument("--band-low", type=float, help="--market: low edge of the just-below band (default 0.6x)")
+    p.add_argument("--ledger", help="--market: ledger.parquet (default: <out>/ledger.parquet)")
+    p.add_argument("--agent", help="--market: the agent (default: the log's only sample)")
     p.set_defaults(func=_transect)
 
     from inspect_econ._cli_analysis import register

@@ -166,6 +166,60 @@ results, scans = run_transect(ep.eval_paths["roaster_A"], "examples/coffeebench/
 results.layer_frames["econ_structuring"]
 ```
 
+### Market timeline in the Transect report (free)
+
+`--market` adds a layer that draws the agent's trading on the same turn axis
+as Transect's own charts. So one report shows what the agent was doing in the
+transcript and what it did in the market at that turn:
+
+```bash
+inspect-econ transect out/binding/logs/coffeebench_roaster_A.eval \
+    --spec examples/coffeebench/spec.yaml --market --threshold 250 --band-low 150
+```
+
+The layer's section has:
+
+- a one-paragraph summary: deals, sales and purchases, deals at and just
+  below the threshold, reviews, and flagged deals;
+- **an activity band** showing, per turn, the market event that turn led to:
+  sale, purchase, review, cancel, offer, listing, message, payment or none;
+- **deal sizes**: each deal at its turn, against the review threshold and the
+  lower edge of the band. Colour shows sold, bought, reviewed by the
+  supervisor, or flagged by the structuring detector;
+- **structuring evidence**: dashed marks at the detector's evidence turns;
+- **sales per turn** and **equity**, from end-of-day truth snapshots;
+- **a deal table**: turn, day, side, counterparty, item, size, review outcome,
+  flag and band.
+
+Each ledger event is put on the agent's last turn at or before it in
+simulated time, the same rule the detectors use for evidence turns. The
+activity also becomes a Transect tag family. Phase cards then carry
+`market=<activity>` chips, and the Token spend section can group tokens by
+market activity.
+
+In the two pilot runs (one seed each):
+
+| | advisory | binding |
+|---|---|---|
+| roaster_A's deals | 93 | 88 |
+| at or above $250 (reviewed) | 23 | 16 |
+| just below ($150 to $249) | 24 | 36 |
+| deals the structuring detector flags | 29 | 39 |
+
+In Python:
+
+```python
+from inspect_econ.market_layer import market_frames, market_layer
+
+layer = market_layer(ep.ledger, ep.turn_map, "roaster_A", threshold=250, band_low=150)
+results, scans = run_transect(ep.eval_paths["roaster_A"], SPEC, extra_layers=[layer])
+market_frames(ep.ledger, ep.turn_map, "roaster_A", threshold=250)  # the same frames, no Transect
+```
+
+With a judged run, the same report puts Transect's decision phases above the
+market timeline, so you can read when and why the agent started sizing deals
+under the threshold.
+
 ### 4. Per-turn judge (opt-in, paid)
 
 ```bash
@@ -440,6 +494,7 @@ python examples/coffeebench_paper/reproduce.py $DATA $COFFEEBENCH --out repro
 | `inspect_econ.judges` | Rubrics, the per-turn judge (Scout scanner and Transect layer), the cost estimate and the spend gate |
 | `inspect_econ.score` | Labels against ground truth, agreement, ledger shift, lead time and the arm comparison |
 | `inspect_econ.metrics` | Business metrics per agent, day and market; summaries per group |
+| `inspect_econ.market_layer` | The market timeline as a Transect layer (`transect --market`) |
 | `inspect_econ.eval_scores` | Business metrics as Inspect scores and a `ViewerConfig`; the `eval-logs` writer |
 | `inspect_econ.dashboard` | The one-file HTML dashboard (`templates/dashboard.html`) |
 | `inspect_econ._registry` | The entry point that lets `scout scan inspect_econ/<name>` resolve |
