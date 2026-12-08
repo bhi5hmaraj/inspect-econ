@@ -73,3 +73,25 @@ def test_structuring_scanner_on_binding_log(pilot_episodes, tmp_path, monkeypatc
     # the scanner resolves turns from the transcript alone (model events carry
     # sim_time), the same as the pure function through the turn map
     assert turns == pure_turns
+
+
+def test_detector_layers_mount_on_structural_transect_run(pilot_episodes, tmp_path):
+    """Detector layers ride along a structural (free) Transect run and land in
+    the report and in results.layer_frames."""
+    pytest.importorskip("transect")
+    from pathlib import Path
+
+    from inspect_econ.detectors.layers import cycles_layer, structuring_layer
+    from inspect_econ.transect_runner import run_transect
+
+    spec = Path(__file__).resolve().parent.parent / "examples" / "coffeebench" / "spec.yaml"
+    ep = pilot_episodes["binding"]
+    layers = [
+        structuring_layer(ep.ledger, ep.turn_map, threshold=250, band_low=150),
+        cycles_layer(ep.ledger, ep.turn_map, same_item=True, qty_tol=0.35, min_total=150),
+    ]
+    results, scans = run_transect(ep.eval_paths[AGENT], spec, scans_dir=tmp_path / "scans", extra_layers=layers)
+    frame = results.layer_frames["econ_structuring"]
+    assert "bunching" in set(frame["label"])
+    assert results.layer_frames["econ_cycles"].empty
+    assert "Structuring" in (scans / "report.html").read_text()

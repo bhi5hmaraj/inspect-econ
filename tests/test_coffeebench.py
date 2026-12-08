@@ -2,12 +2,17 @@ import json
 
 import pytest
 from inspect_ai.log import read_eval_log
+from pilot_data import pilot_dir
 
 from inspect_econ.adapters.coffeebench import convert, llm_agents, load_run
 from inspect_econ.cli import main
-from inspect_econ.schema import LEDGER_COLUMNS, TURN_MAP_COLUMNS, extra, read_ledger, read_turn_map
-
-from pilot_data import pilot_dir
+from inspect_econ.schema import (
+    LEDGER_COLUMNS,
+    TURN_MAP_COLUMNS,
+    extra,
+    read_ledger,
+    read_turn_map,
+)
 
 # ------------------------------------------------------------ pilot runs
 

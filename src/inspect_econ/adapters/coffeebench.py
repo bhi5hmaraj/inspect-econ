@@ -49,7 +49,7 @@ from __future__ import annotations
 import json
 import uuid
 from collections.abc import Callable
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -300,7 +300,7 @@ def _clock(run: dict[str, Any], events: list[dict[str, Any]]) -> Callable[[int],
     """
     end_ms = max(e.get("ts_ms", 0) for e in events)
     saved = datetime.fromisoformat(run["saved_at"]) if run.get("saved_at") else datetime(2026, 1, 1)
-    start = saved.replace(tzinfo=timezone.utc) - timedelta(milliseconds=end_ms)
+    start = saved.replace(tzinfo=UTC) - timedelta(milliseconds=end_ms)
     return lambda ts_ms: start + timedelta(milliseconds=ts_ms)
 
 
