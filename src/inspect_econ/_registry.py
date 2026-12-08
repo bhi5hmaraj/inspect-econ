@@ -4,3 +4,6 @@ Importing this module registers the package's scanners, so that
 ``scout scan inspect_econ/<name>`` resolves. Scanner modules are imported
 here as they are added.
 """
+
+# ruff: noqa: F401
+from inspect_econ.detectors.scanners import cycles, price_screen, structuring
