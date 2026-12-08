@@ -453,7 +453,7 @@ def build_agent_log(
                 choices=[ChatCompletionChoice(message=assistant, stop_reason="tool_calls")],
                 usage=usage,
             ),
-            metadata={"day": day, "step": step, "sim_minute": e.get("at"), "n_calls": n_calls,
+            metadata={"day": day, "step": step, "sim_minute": e.get("at"), "sim_time": None if e.get("at") is None else float(e["at"]), "n_calls": n_calls,
                       "input_tokens_all_calls": all_input},
         )
         observation = json.dumps(e.get("observation"), ensure_ascii=False)

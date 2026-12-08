@@ -70,7 +70,6 @@ def test_structuring_scanner_on_binding_log(pilot_episodes, tmp_path, monkeypatc
     assert turns and all(0 <= t < n_turns for t in turns)
     pure = structuring(ep.ledger, ep.turn_map, threshold=250, band_low=150)
     pure_turns = [t for _, t in pure[(pure["label"] == "bunching") & (pure["agent_id"] == AGENT)].iloc[0]["evidence_turns"]]
-    # the scanner resolves turns from the transcript alone; it matches the
-    # turn-map resolution exactly when model events carry sim_time, else the
-    # deal's InfoEvent may sit just before its accepting turn
-    assert all(min(abs(t - p) for p in pure_turns) <= 1 for t in turns)
+    # the scanner resolves turns from the transcript alone (model events carry
+    # sim_time), the same as the pure function through the turn map
+    assert turns == pure_turns
