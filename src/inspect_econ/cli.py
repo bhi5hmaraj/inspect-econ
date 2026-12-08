@@ -31,6 +31,10 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--agent", action="append", help="only these LLM agents (repeatable; default: all)")
     p.set_defaults(func=_convert)
 
+    from inspect_econ.score import add_parser as add_score
+
+    add_score(sub)
+
     return parser
 
 
