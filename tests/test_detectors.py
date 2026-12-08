@@ -2,7 +2,6 @@
 
 import json
 
-import pandas as pd
 import pytest
 
 from inspect_econ.detectors import band_counts, cycles, price_screen, structuring

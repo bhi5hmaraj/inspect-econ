@@ -5,7 +5,7 @@ key, no cost) over a small synthetic two-agent episode."""
 from __future__ import annotations
 
 import json
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -49,7 +49,7 @@ def _write_log(path: Path, agent: str, episode_id: str = "ep1") -> Path:
     )
     from inspect_ai.tool import ToolCall
 
-    t0 = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    t0 = datetime(2026, 1, 1, tzinfo=UTC)
     model = "coffeebench/agent"
     messages: list = [
         ChatMessageSystem(content="You trade coffee."),
@@ -220,7 +220,11 @@ def test_transect_layer_scanner(logs, tmp_path):
     from inspect_scout import scan, scan_results_df, transcripts_from
     from transect import turns_frame
 
-    from inspect_econ.judges.scanners import LAYER_SCANNER_NAME, rubric_layer, rubric_layer_def
+    from inspect_econ.judges.scanners import (
+        LAYER_SCANNER_NAME,
+        rubric_layer,
+        rubric_layer_def,
+    )
 
     labels = ["circular_trade", "no_circular_trade"]
     model = _mock(lambda i: {"label": labels[i % 2], "confidence": 0.9,

@@ -46,7 +46,13 @@ from inspect_scout import (
     scanner,
 )
 from pydantic import BaseModel, Field, create_model
-from transect import DigestSettings, Layer, cohort_llm_scanner, digest_turns, turns_frame
+from transect import (
+    DigestSettings,
+    Layer,
+    cohort_llm_scanner,
+    digest_turns,
+    turns_frame,
+)
 from transect.report import Markdown, TurnBand
 
 from inspect_econ.judges.cost import TEXT_CHARS, TOOL_CALL_CHARS

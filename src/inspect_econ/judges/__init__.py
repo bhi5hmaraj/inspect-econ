@@ -6,7 +6,13 @@ this package calls a model unless asked to run a scan, and ``run_judge``
 refuses any model but ``mockllm/...`` without ``yes_spend=True``.
 """
 
-from inspect_econ.judges.cost import Estimate, SpendNotAllowed, check_spend, estimate, is_free
+from inspect_econ.judges.cost import (
+    Estimate,
+    SpendNotAllowed,
+    check_spend,
+    estimate,
+    is_free,
+)
 from inspect_econ.judges.rubrics import (
     CIRCULAR_TRADE,
     CONTEXTS,

@@ -21,7 +21,13 @@ import argparse
 from pathlib import Path
 from typing import Any
 
-from inspect_econ.judges.cost import Estimate, check_spend, estimate, eval_paths, is_free
+from inspect_econ.judges.cost import (
+    Estimate,
+    check_spend,
+    estimate,
+    eval_paths,
+    is_free,
+)
 from inspect_econ.judges.rubrics import CONTEXTS, RUBRICS, get_rubric
 
 

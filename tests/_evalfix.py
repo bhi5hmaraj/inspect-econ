@@ -3,7 +3,7 @@ riding along as InfoEvents, the way the adapters write them."""
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 from inspect_ai.event import InfoEvent, ModelEvent
 from inspect_ai.log import (
@@ -34,7 +34,7 @@ MODEL = "mockllm/model"
 def write_log(path, agent: str, items: list, thoughts: dict[int, str] | None = None) -> str:
     """``items``: a list of ``"turn"`` (one model turn) or MarketEvent
     (an InfoEvent). ``thoughts`` gives turn n its reasoning text."""
-    t0 = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    t0 = datetime(2026, 1, 1, tzinfo=UTC)
     events, n = [], 0
     for i, it in enumerate(items):
         when = t0 + timedelta(seconds=i)
