@@ -103,8 +103,36 @@ def _metrics(args: argparse.Namespace) -> int:
     return 0
 
 
+def _dashboard(args: argparse.Namespace) -> int:
+    from inspect_econ.dashboard import write_dashboard
+
+    out = write_dashboard(
+        args.paths, args.out, args.group_by, title=args.title, agent=args.agent, highlight=args.highlight,
+        currency=args.currency, notes=args.note,
+    )
+    print(f"dashboard -> {out} ({out.stat().st_size / 1e6:.1f} MB)")
+    return 0
+
+
 def register(sub) -> None:
     """Add the analysis subcommands to the top-level subparsers."""
+    p = sub.add_parser(
+        "dashboard",
+        help="write a one-file HTML dashboard of the business metrics (free, no model calls)",
+        description="One self-contained HTML page: groups ranked on any metric with every run shown, "
+        "day-by-day equity and cash, market prices per item, and a sortable table.",
+    )
+    p.add_argument("paths", nargs="+", help="convert --out folders or ledger.parquet files")
+    p.add_argument("--out", required=True, help="the .html file to write")
+    p.add_argument("--group-by", help="regex on episode ids; its first group names each episode's group "
+                   "(default: each episode is its own group)")
+    p.add_argument("--agent", help="the agent shown first (default: the one with the most LLM calls)")
+    p.add_argument("--highlight", help="the group highlighted first (default: the leader)")
+    p.add_argument("--title", default="Business metrics", help="the page title")
+    p.add_argument("--currency", default="$", help="symbol for money values")
+    p.add_argument("--note", action="append", help="a line for the page's footer (repeatable)")
+    p.set_defaults(func=_dashboard)
+
     p = sub.add_parser(
         "metrics",
         help="business metrics per agent, per day or per market (free, no model calls)",

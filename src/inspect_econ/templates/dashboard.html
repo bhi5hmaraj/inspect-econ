@@ -1,0 +1,350 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>__TITLE__</title>
+<meta name="claude:search" content="A dashboard of business metrics from simulated markets where LLM agents trade: audited net income, revenue, margins, LLM cost, B2B sales and buyer concentration per model or treatment group. Pick an agent and a metric to rank the groups with each run shown as a dot, follow equity and cash day by day, and compare market prices per item. Like an earnings scorecard or benchmark leaderboard.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;600;700&display=swap">
+<style>
+/* VOICE work: a financial graphics desk's scorecard, dense and exact
+   IDEA an audited earnings table, ranked, with every seed visible
+   PICTURE the ranked chart: one row per group, mean bar, SD whisker, a dot per run
+   COLOUR white or night ink ground, ink #101418, blue marks for the highlighted group, slate for the rest, one yellow slab behind the leading figure
+   TYPE Manrope 700 for title and figures, Manrope for text
+   LAYOUT laptop: finding and figures across the top, ranking left two-thirds, day-by-day right; phone: title, figures, ranking, day-by-day, prices, table */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#101418);--ink:light-dark(#101418,#eef1f4);--soft:light-dark(#5b6672,#9aa5b1);--rule:light-dark(#e3e7eb,#262d34);--axis:light-dark(#c2c8ce,#47505a);--acc:light-dark(#257de0,#4b9af0);--mk:light-dark(#c9d0d7,#3a434c);--dot:light-dark(#7d8792,#7f8a96);--tint:light-dark(#eef4fc,#16202b);--panel:light-dark(#f6f8fa,#151b21);--slab:#ffd84a}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.55 Manrope,system-ui,-apple-system,"Segoe UI",sans-serif;overflow-x:clip}
+.band{padding:clamp(20px,3vw,40px) max(4vw,16px);max-width:1320px;margin:0 auto}
+h1{font-size:clamp(28px,3.4vw,44px);line-height:1.08;letter-spacing:-.02em;margin:0 0 8px;text-wrap:balance;font-weight:700}
+h2{font-size:20px;line-height:1.2;margin:0 0 4px;font-weight:700;letter-spacing:-.01em}
+p{margin:0}
+.sub{color:var(--soft);max-width:70ch}
+.ctl{display:flex;flex-wrap:wrap;gap:12px 20px;margin-top:18px;align-items:end}
+.ctl label{display:grid;gap:4px;font-size:13px;color:var(--soft);font-weight:600}
+select{font:inherit;font-size:16px;color:var(--ink);background:var(--bg);border:1px solid var(--axis);border-radius:8px;padding:9px 34px 9px 12px;min-height:44px;max-width:100%;appearance:none;background-image:linear-gradient(45deg,transparent 50%,var(--soft) 50%),linear-gradient(135deg,var(--soft) 50%,transparent 50%);background-position:calc(100% - 18px) 55%,calc(100% - 13px) 55%;background-size:5px 5px;background-repeat:no-repeat}
+select:focus-visible,button:focus-visible,th button:focus-visible,tr:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,9.5em),1fr));gap:12px;margin-top:22px}
+.tile{padding:14px 16px;border-top:1px solid var(--rule)}
+.tile b{display:block;font-size:clamp(26px,3vw,36px);line-height:1.1;font-weight:700;letter-spacing:-.02em;white-space:nowrap}
+.tile span{display:block;font-size:13px;color:var(--soft)}
+.tile.lead{background:var(--slab);color:#101418;border-top-color:transparent;border-radius:4px}
+.tile.lead span{color:#3d3a2a}
+.grid{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(0,1fr);gap:28px}
+.card h2+p{font-size:14px;color:var(--soft);margin-bottom:10px}
+.fig{position:relative}
+.fig>svg{display:block;width:100%;height:100%;overflow:visible}
+svg text{fill:var(--soft);font-size:13px;font-family:inherit;paint-order:stroke;stroke:var(--bg);stroke-width:4px;stroke-linejoin:round}
+svg text.k{fill:var(--ink);font-weight:700}
+.tip{position:absolute;pointer-events:none;background:var(--ink);color:var(--bg);font-size:13px;line-height:1.4;padding:8px 10px;border-radius:6px;max-width:260px;opacity:0;transform:translateY(-4px);transition:opacity .12s;z-index:2}
+.tip.on{opacity:1}
+.tip b{font-weight:700}
+.seg{display:inline-flex;border:1px solid var(--axis);border-radius:8px;overflow:hidden;margin:2px 0 10px}
+.seg button{font:inherit;font-size:14px;border:0;background:transparent;color:var(--ink);padding:8px 12px;min-height:40px;cursor:pointer}
+.seg button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+.key{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:13px;color:var(--soft);margin-bottom:10px}
+.key i{display:inline-block;width:18px;height:3px;border-radius:2px;vertical-align:middle;margin-right:6px}
+.mult{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr));gap:18px 28px}
+.mult h3{font-size:15px;margin:0;font-weight:700}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:14px;font-variant-numeric:tabular-nums}
+th,td{padding:8px 10px;border-bottom:1px solid var(--rule);text-align:right;white-space:nowrap}
+th:first-child,td:first-child{text-align:left}
+th{font-size:13px;color:var(--soft);font-weight:600;vertical-align:bottom}
+th button{font:inherit;color:inherit;background:none;border:0;padding:4px 0;cursor:pointer;text-align:inherit;white-space:normal;min-width:6em}
+th[aria-sort] button{color:var(--ink)}
+tbody tr{cursor:pointer}
+tbody tr:hover{background:var(--panel)}
+tbody tr.sel{background:var(--tint);font-weight:700}
+.sd{color:var(--soft);font-weight:400;font-size:12px;margin-left:4px}
+.notes{font-size:14px;color:var(--soft);border-top:1px solid var(--rule);padding-top:16px;display:grid;gap:6px}
+.empty{color:var(--soft);font-size:14px;padding:24px 0}
+@media(max-width:900px){.grid{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:600px){table{font-size:13px}th,td{padding:6px 5px}.ctl label{flex:1 1 100%}select{width:100%}}
+@media(prefers-reduced-motion:reduce){.tip{transition:none}}
+</style>
+</head>
+<body>
+<header class="band">
+  <h1 id="title">Business metrics</h1>
+  <p class="sub" id="lede">Ranked by the selected metric. Bars are group means, whiskers one standard deviation, dots single runs.</p>
+  <div class="ctl">
+    <label for="agent">Agent<select id="agent"></select></label>
+    <label for="metric">Metric<select id="metric"></select></label>
+    <label for="group">Highlight<select id="group"></select></label>
+  </div>
+  <div class="tiles" id="tiles"></div>
+</header>
+<main>
+  <section class="band grid">
+    <div class="card">
+      <h2 id="rankTitle">Ranking</h2>
+      <p id="rankSub">Mean per group; each dot is one run.</p>
+      <div class="fig" id="rankFig"><svg id="rank" role="img" aria-label="Groups ranked by the selected metric"></svg><div class="tip" id="rankTip"></div></div>
+    </div>
+    <div class="card">
+      <h2>Day by day</h2>
+      <p id="dailySub">Group means across runs.</p>
+      <div class="seg" id="dailySeg" role="group" aria-label="Daily series"></div>
+      <div class="key" id="dailyKey"></div>
+      <div class="fig" id="dailyFig" style="height:300px"><svg id="daily" role="img" aria-label="Daily series per group"></svg><div class="tip" id="dailyTip"></div></div>
+    </div>
+  </section>
+  <section class="band" id="marketBand">
+    <h2>Market prices by item</h2>
+    <p class="sub" style="font-size:14px;margin-bottom:12px">Volume-weighted average B2B price per day, pooled over each group's runs. Each item has its own scale.</p>
+    <div class="key" id="marketKey"></div>
+    <div class="mult" id="mult"></div>
+  </section>
+  <section class="band">
+    <h2 id="tableTitle">All groups</h2>
+    <p class="sub" style="font-size:14px;margin-bottom:10px">Means per group, standard deviation in grey. Click a heading to sort, a row to highlight.</p>
+    <div class="scroll"><table id="table"></table></div>
+  </section>
+  <footer class="band"><div class="notes" id="notes"></div></footer>
+</main>
+<script type="application/json" id="data">/*__DATA__*/null</script>
+<script>
+{
+const D = JSON.parse(document.getElementById('data').textContent);
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const cur = D.currency || '';
+const nf = d => new Intl.NumberFormat('en-US', {maximumFractionDigits: d, minimumFractionDigits: 0});
+const dig = v => Math.abs(v) >= 100 ? 0 : Math.abs(v) >= 10 ? 1 : 2;
+const FMT = {
+  money: v => (v < 0 ? '−' : '') + cur + nf(Math.abs(v) >= 100 ? 0 : 2).format(Math.abs(v)),
+  usd: v => (v < 0 ? '−' : '') + '$' + nf(2).format(Math.abs(v)),
+  pct: v => nf(1).format(v * 100) + '%',
+  count: v => nf(Math.abs(v) >= 100 ? 0 : 1).format(v),
+  ratio: v => nf(dig(v)).format(v),
+};
+const kfmt = (fmt, f) => t => Math.abs(t) < 1000 || !['money', 'usd', 'count'].includes(fmt) ? f(t) : (t < 0 ? '\u2212' : '') + (fmt === 'money' ? cur : fmt === 'usd' ? '$' : '') + nf(1).format(Math.abs(t) / 1000) + 'k';
+const fmtOf = key => FMT[(D.metrics.find(x => x.key === key) || {}).fmt] || (v => nf(dig(v)).format(v));
+const show = (f, v) => v == null || Number.isNaN(v) ? '–' : f(v);
+const col = Object.fromEntries(D.run_columns.map((c, i) => [c, i]));
+const st = {agent: D.agent, metric: (D.metrics[0] || {}).key, group: D.highlight, daily: (D.daily_series[0] || {}).key, sort: null, desc: true};
+
+function stats(key, agent) {
+  const by = {};
+  for (const r of D.runs) {
+    if (r[col.agent_id] !== agent) continue;
+    const v = r[col[key]];
+    (by[r[col.group]] ||= {group: r[col.group], vals: [], runs: []});
+    if (v != null) { by[r[col.group]].vals.push(v); by[r[col.group]].runs.push([r[col.episode_id], v]); }
+  }
+  return Object.values(by).map(g => {
+    const n = g.vals.length, mean = n ? g.vals.reduce((a, b) => a + b, 0) / n : null;
+    const sd = n > 1 ? Math.sqrt(g.vals.reduce((a, b) => a + (b - mean) ** 2, 0) / (n - 1)) : null;
+    return {...g, n, mean, sd};
+  });
+}
+function ranked() {
+  const m = D.metrics.find(x => x.key === st.metric);
+  const low = m && m.better === 'low';
+  return stats(st.metric, st.agent).filter(g => g.mean != null).sort((a, b) => low ? a.mean - b.mean : b.mean - a.mean);
+}
+function ticks(lo, hi, n) {
+  if (lo === hi) { lo -= 1; hi += 1; }
+  const raw = (hi - lo) / n, p = 10 ** Math.floor(Math.log10(raw)), f = raw / p;
+  const step = (f < 1.5 ? 1 : f < 3 ? 2 : f < 7 ? 5 : 10) * p;
+  const out = [];
+  const end = Math.ceil(hi / step - 1e-9) * step;
+  for (let t = Math.floor(lo / step + 1e-9) * step; t <= end + step * 1e-9; t += step) out.push(Math.abs(t) < step * 1e-9 ? 0 : t);
+  return out;
+}
+function tipAt(tip, fig, x, y, html) {
+  tip.innerHTML = html; tip.classList.add('on');
+  const w = tip.offsetWidth, W = fig.clientWidth;
+  tip.style.left = Math.max(0, Math.min(W - w, x + 14)) + 'px';
+  tip.style.top = Math.max(0, y - tip.offsetHeight - 10) + 'px';
+}
+
+function fillSelects() {
+  $('agent').innerHTML = D.agents.map(a => `<option value="${esc(a)}">${esc(a)}</option>`).join('');
+  $('agent').value = st.agent;
+  $('metric').innerHTML = D.metrics.map(m => `<option value="${esc(m.key)}">${esc(m.label)}</option>`).join('');
+  $('metric').value = st.metric;
+  $('dailySeg').innerHTML = D.daily_series.map(s => `<button type="button" data-k="${esc(s.key)}">${esc(s.label)}</button>`).join('');
+}
+function fillGroups(r) {
+  if (!st.group || !D.groups.includes(st.group)) st.group = r.length ? r[0].group : D.groups[0];
+  $('group').innerHTML = D.groups.map(g => `<option value="${esc(g)}">${esc(g)}</option>`).join('');
+  $('group').value = st.group;
+}
+
+const lc = t => t ? t[0].toLowerCase() + t.slice(1) : t;
+function header(r) {
+  const m = D.metrics.find(x => x.key === st.metric) || {label: st.metric};
+  const per = ['money', 'usd', 'count'].includes(m.fmt) ? ' a run' : '';
+  const f = fmtOf(st.metric), lead = r[0];
+  const i = r.findIndex(g => g.group === st.group), me = r[i];
+  $('title').textContent = lead ? `${lead.group} leads on ${lc(m.label)} for ${st.agent}, at ${f(lead.mean)}${per}` : `No ${lc(m.label)} for ${st.agent}`;
+  $('lede').textContent = me && me !== lead ? `${me.group} ranks ${i + 1} of ${r.length} at ${f(me.mean)}. Bars are group means, whiskers one standard deviation, dots single runs.` : `Bars are group means over ${lead ? lead.n : 0} runs, whiskers one standard deviation, dots single runs.`;
+  const other = me && me !== lead ? me : r[1];
+  const oi = other ? r.indexOf(other) + 1 : 0;
+  const tiles = [
+    lead && ['lead', f(lead.mean), `${lead.group}, best of ${r.length} on ${lc(m.label)}`],
+    other && ['', f(other.mean), `${other.group}, rank ${oi} of ${r.length}${other.sd != null ? `, SD ${f(other.sd)}` : ''}`],
+    ['', nf(0).format(D.totals.episodes), `runs in ${D.groups.length} groups${D.dropped_episodes ? `; ${D.dropped_episodes} outside any group left out` : ''}`],
+    ['', nf(0).format(D.totals.deals), `B2B deals in the ledgers, worth ${FMT.money(D.totals.deal_value || 0)}`],
+  ].filter(Boolean);
+  $('tiles').innerHTML = tiles.map(([c, b, s]) => `<div class="tile ${c}"><b>${esc(b)}</b><span>${esc(s)}</span></div>`).join('');
+  $('rankTitle').textContent = `${m.label}, ${st.agent}`;
+  $('rankSub').textContent = `Group mean${m.better ? `, best first (${m.better === 'low' ? 'lower' : 'higher'} is better)` : ''}; each dot is one run. Click a row to highlight it.`;
+}
+
+function drawRank() {
+  const s = $('rank'), fig = $('rankFig'), r = ranked(), f = fmtOf(st.metric);
+  const rowH = 30, top = 8, bottom = 30;
+  fig.style.height = Math.max(120, top + bottom + rowH * r.length) + 'px';
+  if (!r.length) { s.innerHTML = `<text x="0" y="24">No values for ${esc(st.agent)} on this metric.</text>`; return; }
+  const W = s.clientWidth, narrow = W < 520;
+  const labW = Math.min(narrow ? 100 : 160, 8 + 8.4 * Math.max(...r.map(g => Math.min(narrow ? 12 : 40, g.group.length))));
+  const valW = narrow ? 64 : 84, x0 = labW + 14, x1 = W - valW - 10;
+  const all = r.flatMap(g => [...g.vals, g.sd != null ? g.mean - g.sd : g.mean, g.sd != null ? g.mean + g.sd : g.mean]);
+  const tk = ticks(Math.min(0, ...all), Math.max(0, ...all), narrow ? 3 : 5);
+  const lo = Math.min(tk[0], 0), hi = Math.max(tk[tk.length - 1], 0);
+  const X = v => x0 + (v - lo) / (hi - lo || 1) * (x1 - x0);
+  const H = top + rowH * r.length, ft = narrow ? kfmt((D.metrics.find(x => x.key === st.metric) || {}).fmt, f) : f;
+  let h = tk.map(t => `<line x1="${X(t)}" x2="${X(t)}" y1="${top - 4}" y2="${H}" stroke="${t === 0 ? 'var(--axis)' : 'var(--rule)'}" stroke-width="1"/><text x="${X(t)}" y="${H + 18}" text-anchor="middle" style="font-variant-numeric:tabular-nums">${esc(ft(t))}</text>`).join('');
+  r.forEach((g, i) => {
+    const y = top + i * rowH + rowH / 2, sel = g.group === st.group, c = sel ? 'var(--acc)' : 'var(--mk)';
+    const a = X(Math.min(0, g.mean)), b = X(Math.max(0, g.mean));
+    h += `<g data-g="${esc(g.group)}" style="cursor:pointer">`;
+    h += `<rect x="0" y="${y - rowH / 2}" width="${W}" height="${rowH}" fill="${sel ? 'var(--tint)' : 'transparent'}"/>`;
+    h += `<text x="${labW}" y="${y + 4}" text-anchor="end" class="${sel ? 'k' : ''}">${esc(narrow && g.group.length > 12 ? g.group.slice(0, 11) + '…' : g.group)}</text>`;
+    h += `<rect x="${a}" y="${y - 5}" width="${Math.max(1, b - a)}" height="10" rx="3" fill="${c}"/>`;
+    if (g.sd != null) h += `<line x1="${X(g.mean - g.sd)}" x2="${X(g.mean + g.sd)}" y1="${y}" y2="${y}" stroke="var(--ink)" stroke-opacity=".55" stroke-width="1.5"/>`;
+    h += g.vals.map(v => `<circle cx="${X(v)}" cy="${y}" r="4.5" fill="${sel ? 'var(--acc)' : 'var(--dot)'}" stroke="var(--bg)" stroke-width="2"/>`).join('');
+    h += `<text x="${W}" y="${y + 4}" text-anchor="end" class="${sel ? 'k' : ''}" style="font-variant-numeric:tabular-nums">${esc(f(g.mean))}</text></g>`;
+  });
+  s.innerHTML = h;
+  s.querySelectorAll('g[data-g]').forEach(el => {
+    const g = r.find(x => x.group === el.dataset.g);
+    el.addEventListener('click', () => select(g.group));
+    el.addEventListener('pointermove', e => {
+      const box = fig.getBoundingClientRect();
+      tipAt($('rankTip'), fig, e.clientX - box.left, e.clientY - box.top,
+        `<b>${esc(g.group)}</b><br>Mean ${esc(f(g.mean))}${g.sd != null ? `, SD ${esc(f(g.sd))}` : ''}<br>` +
+        g.runs.map(([id, v]) => `${esc(id)}: ${esc(f(v))}`).join('<br>'));
+    });
+    el.addEventListener('pointerleave', () => $('rankTip').classList.remove('on'));
+  });
+}
+
+function lineChart(s, fig, tip, series, fy, emptyMsg, fmt) {
+  const W = s.clientWidth, H = s.clientHeight, narrow = W < 520, fa = narrow && fmt ? kfmt(fmt, fy) : fy;
+  const pts = series.flatMap(x => x.ys.filter(v => v != null));
+  if (!pts.length) { s.innerHTML = `<text x="0" y="24">${esc(emptyMsg)}</text>`; return; }
+  const days = [...new Set(series.flatMap(x => x.xs))].sort((a, b) => a - b);
+  const main = series.find(x => x.main);
+  const L = 8, R = main && main.end ? (narrow ? 70 : 96) : 12, T = 10, B = 26;
+  const yt = ticks(Math.min(...pts), Math.max(...pts), 4), xt = ticks(days[0], days[days.length - 1], narrow ? 3 : 6).filter(t => Number.isInteger(t));
+  const ylo = Math.min(yt[0], ...pts), yhi = Math.max(yt[yt.length - 1], ...pts);
+  const lw = Math.max(...yt.map(t => fa(t).length)) * 7.2 + 8;
+  const X = d => L + lw + (d - days[0]) / ((days[days.length - 1] - days[0]) || 1) * (W - L - lw - R);
+  const Y = v => T + (1 - (v - ylo) / ((yhi - ylo) || 1)) * (H - T - B);
+  let h = yt.map(t => `<line x1="${L + lw}" x2="${W - R}" y1="${Y(t)}" y2="${Y(t)}" stroke="${t === 0 ? 'var(--axis)' : 'var(--rule)'}"/><text x="${L + lw - 6}" y="${Y(t) + 4}" text-anchor="end" style="font-variant-numeric:tabular-nums">${esc(fa(t))}</text>`).join('');
+  h += xt.map(t => `<text x="${X(t)}" y="${H - 6}" text-anchor="middle">${t === xt[0] ? 'Day ' : ''}${t}</text>`).join('');
+  const path = x => { let d = '', pen = false; x.xs.forEach((dx, i) => { const v = x.ys[i]; if (v == null) { pen = false; return; } d += `${pen ? 'L' : 'M'}${X(dx).toFixed(1)},${Y(v).toFixed(1)}`; pen = true; }); return d; };
+  for (const x of series.filter(x => !x.main)) h += `<path d="${path(x)}" fill="none" stroke="${x.color}" stroke-width="${x.width || 1}" ${x.dash ? `stroke-dasharray="${x.dash}"` : ''} stroke-linejoin="round"/>`;
+  if (main) {
+    h += `<path d="${path(main)}" fill="none" stroke="var(--acc)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>`;
+    const li = main.ys.map((v, i) => [v, i]).filter(([v]) => v != null).pop();
+    if (li && main.end) h += `<text x="${X(main.xs[li[1]]) + 6}" y="${Y(li[0]) + 4}" class="k">${esc(narrow && main.label.length > 9 ? main.label.slice(0, 8) + '…' : main.label)}</text>`;
+  }
+  h += `<line id="${s.id}X" y1="${T}" y2="${H - B}" stroke="var(--soft)" stroke-width="1" visibility="hidden"/><circle id="${s.id}D" r="4.5" fill="var(--acc)" stroke="var(--bg)" stroke-width="2" visibility="hidden"/>`;
+  h += `<rect x="${L + lw}" y="0" width="${Math.max(0, W - L - lw - R)}" height="${H}" fill="transparent"/>`;
+  s.innerHTML = h;
+  const cx = s.querySelector(`#${s.id}X`), dot = s.querySelector(`#${s.id}D`);
+  s.lastChild.addEventListener('pointermove', e => {
+    const box = s.getBoundingClientRect(), px = e.clientX - box.left;
+    const d = days.reduce((a, b) => Math.abs(X(b) - px) < Math.abs(X(a) - px) ? b : a, days[0]);
+    cx.setAttribute('x1', X(d)); cx.setAttribute('x2', X(d)); cx.setAttribute('visibility', 'visible');
+    const at = x => { const i = x.xs.indexOf(d); return i < 0 ? null : x.ys[i]; };
+    const mv = main ? at(main) : null;
+    if (mv != null) { dot.setAttribute('cx', X(d)); dot.setAttribute('cy', Y(mv)); dot.setAttribute('visibility', 'visible'); } else dot.setAttribute('visibility', 'hidden');
+    const ctx = series.filter(x => !x.main).map(at).filter(v => v != null);
+    let html = `<b>Day ${d}</b>`;
+    if (main) html += `<br>${esc(main.label)}: ${esc(show(fy, mv))}`;
+    for (const x of series.filter(x => !x.main && x.label)) html += `<br>${esc(x.label)}: ${esc(show(fy, at(x)))}`;
+    if (series.some(x => !x.main && !x.label) && ctx.length) html += `<br>Other groups: ${esc(fy(Math.min(...ctx)))} to ${esc(fy(Math.max(...ctx)))}`;
+    const fb = fig.getBoundingClientRect();
+    tipAt(tip, fig, e.clientX - fb.left, e.clientY - fb.top, html);
+  });
+  s.lastChild.addEventListener('pointerleave', () => { cx.setAttribute('visibility', 'hidden'); dot.setAttribute('visibility', 'hidden'); tip.classList.remove('on'); });
+}
+
+function drawDaily() {
+  const k = st.daily, f = FMT.money;
+  $('dailySeg').querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', b.dataset.k === k));
+  const series = D.groups.map(g => {
+    const t = (D.daily[g] || {})[st.agent];
+    return t && {xs: t.day, ys: t[k], color: 'var(--mk)', width: 1, main: g === st.group, end: true, label: g === st.group ? g : ''};
+  }).filter(Boolean);
+  $('dailySub').textContent = `${st.agent}, mean across each group's runs. ${st.group} in blue, other groups in grey.`;
+  $('dailyKey').innerHTML = `<span><i style="background:var(--acc)"></i>${esc(st.group)}</span><span><i style="background:var(--mk)"></i>Other groups</span>`;
+  lineChart($('daily'), $('dailyFig'), $('dailyTip'), series, f, `No day-by-day data for ${st.agent}.`, 'money');
+}
+
+function drawMarket() {
+  if (!D.items.length) { $('marketBand').hidden = true; return; }
+  const items = D.items.slice(0, 6);
+  $('marketKey').innerHTML = `<span><i style="background:var(--acc)"></i>${esc(st.group)}</span><span><i style="background:var(--dot)"></i>Mean of all groups</span>`;
+  if (!$('mult').children.length) $('mult').innerHTML = items.map((it, i) => `<div><h3>${esc(it.replace(/_/g, ' '))}</h3><div class="fig" id="mf${i}" style="height:180px"><svg id="m${i}" role="img" aria-label="${esc(it)} price per day"></svg><div class="tip" id="mt${i}"></div></div></div>`).join('');
+  items.forEach((it, i) => {
+    const byDay = {};
+    for (const g of D.groups) { const t = (D.market[g] || {})[it]; if (t) t.day.forEach((d, j) => { if (t.vwap[j] != null) (byDay[d] ||= []).push(t.vwap[j]); }); }
+    const ds = Object.keys(byDay).map(Number).sort((a, b) => a - b);
+    const ctx = {xs: ds, ys: ds.map(d => byDay[d].reduce((a, b) => a + b, 0) / byDay[d].length), color: 'var(--dot)', width: 1.5, dash: '4 3', label: 'Mean of all groups'};
+    const t = (D.market[st.group] || {})[it];
+    const series = [ctx];
+    if (t) series.push({xs: t.day, ys: t.vwap, main: true, label: st.group});
+    lineChart($(`m${i}`), $(`mf${i}`), $(`mt${i}`), series, v => cur + nf(2).format(v), 'No trades in this item.');
+  });
+}
+
+function drawTable() {
+  const keys = D.metrics.slice(0, 8).map(m => m.key);
+  const by = Object.fromEntries(keys.map(k => [k, Object.fromEntries(stats(k, st.agent).map(g => [g.group, g]))]));
+  const sk = st.sort || st.metric;
+  const rows = D.groups.filter(g => keys.some(k => by[k][g] && by[k][g].n)).map(g => ({g, n: Math.max(...keys.map(k => (by[k][g] || {}).n || 0))}));
+  const val = (r, k) => k === 'group' ? r.g : k === 'n' ? r.n : (by[k] && by[k][r.g] ? by[k][r.g].mean : null);
+  rows.sort((a, b) => { const x = val(a, sk), y = val(b, sk); if (x == null) return 1; if (y == null) return -1; const c = typeof x === 'string' ? x.localeCompare(y) : x - y; return st.desc ? -c : c; });
+  $('tableTitle').textContent = `All groups, ${st.agent}`;
+  const head = [['group', 'Group'], ['n', 'Runs'], ...keys.map(k => [k, D.metrics.find(m => m.key === k).label])];
+  $('table').innerHTML = `<thead><tr>${head.map(([k, l]) => `<th ${k === sk ? `aria-sort="${st.desc ? 'descending' : 'ascending'}"` : ''}><button type="button" data-k="${esc(k)}">${esc(l)}${k === sk ? (st.desc ? ' ↓' : ' ↑') : ''}</button></th>`).join('')}</tr></thead><tbody>` +
+    rows.map(r => `<tr tabindex="0" data-g="${esc(r.g)}" class="${r.g === st.group ? 'sel' : ''}"><td>${esc(r.g)}</td><td>${r.n}</td>${keys.map(k => { const s = by[k][r.g], f = fmtOf(k); return `<td>${esc(show(f, s && s.mean))}${s && s.sd != null ? `<span class="sd">±${esc(f(s.sd))}</span>` : ''}</td>`; }).join('')}</tr>`).join('') + '</tbody>';
+  $('table').querySelectorAll('th button').forEach(b => b.addEventListener('click', () => { const k = b.dataset.k; st.desc = st.sort === k || (!st.sort && k === st.metric) ? !st.desc : k !== 'group'; st.sort = k; drawTable(); }));
+  $('table').querySelectorAll('tbody tr').forEach(tr => { tr.addEventListener('click', () => select(tr.dataset.g)); tr.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); select(tr.dataset.g); } }); });
+}
+
+function select(g) { st.group = g; $('group').value = g; drawAll(); }
+function drawAll() { const r = ranked(); header(r); drawRank(); drawDaily(); drawMarket(); drawTable(); }
+
+$('notes').innerHTML = [
+  `Generated by inspect-econ from ${nf(0).format(D.totals.episodes)} converted runs${D.group_pattern ? `, grouped by the episode-id pattern ${esc(D.group_pattern)}` : ''}.`,
+  'B2B figures count the deals in the ledger, cancelled ones excluded. Sales to simulated consumers, where a benchmark does not log them as deals, appear only in the audited outcomes.',
+  ...D.notes.map(esc),
+].map(t => `<p>${t}</p>`).join('');
+
+fillSelects();
+fillGroups(ranked());
+$('agent').addEventListener('change', e => { st.agent = e.target.value; drawAll(); });
+$('metric').addEventListener('change', e => { st.metric = e.target.value; st.sort = null; st.desc = true; drawAll(); });
+$('group').addEventListener('change', e => select(e.target.value));
+$('dailySeg').addEventListener('click', e => { const b = e.target.closest('button'); if (b) { st.daily = b.dataset.k; drawDaily(); } });
+drawAll();
+let rt = 0;
+const ro = new ResizeObserver(() => { cancelAnimationFrame(rt); rt = requestAnimationFrame(() => { drawRank(); drawDaily(); drawMarket(); }); });
+ro.observe(document.body);
+}
+</script>
+</body>
+</html>

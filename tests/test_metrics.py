@@ -183,3 +183,52 @@ def test_pilot_outcomes(pilot_episodes):
         r = m.loc["roaster_A"]
         assert r.sales_n > 0 and r.reviews > 0
         assert pd.notna(r.outcome_true_net_income) and pd.notna(r.equity_end)
+
+
+# ------------------------------------------------------------------ dashboard
+
+
+def test_dashboard_payload(market):
+    from inspect_econ.dashboard import build_payload
+
+    led, _ = market
+    other = led.assign(episode_id="run__B__s0")
+    two = pd.concat([led.assign(episode_id="run__A__s0"), other, led.assign(episode_id="loose")], ignore_index=True)
+    outcomes = outcomes_frame([
+        {"episode_id": e, "agent_id": "seller", "metric": k, "value": v, "source": "x"}
+        for e in ("run__A__s0", "run__B__s0") for k, v in (("true_net_income", 100.0), ("llm_cost_usd", 4.0))
+    ])
+    p = build_payload(two, outcomes, r"run__(.+?)__s", notes=["hello"])
+    assert p["groups"] == ["A", "B"] and p["dropped_episodes"] == 1
+    keys = [x["key"] for x in p["metrics"]]
+    assert keys[0] == "outcome_true_net_income" and "income_per_llm_usd" in keys
+    row = next(r for r in p["runs"] if r[1] == "A" and r[2] == "seller")
+    assert row[p["run_columns"].index("income_per_llm_usd")] == 25.0
+    assert p["agent"] == "seller"  # the most LLM calls, else the most sales
+    assert p["daily"]["A"]["seller"]["equity"] == [1000.0, 1400.0]
+    assert p["items"] == ["beans", "cups"]
+    assert p["market"]["B"]["beans"]["vwap"][0] == pytest.approx(400 / 30)
+    assert p["totals"] == {"episodes": 2, "deals": 8, "deal_value": 2100.0}
+    json.dumps(p, allow_nan=False)  # no NaN reaches the page
+
+
+def test_dashboard_render_escapes(market, tmp_path):
+    from inspect_econ.dashboard import build_payload, render
+
+    led, _ = market
+    p = build_payload(led.assign(episode_id="</script><b>x"), title="T <i>", notes=["<!-- n -->"])
+    html = render(p)
+    assert html.startswith("<!DOCTYPE html>") and "<title>T i</title>" in html
+    assert "</script><b>" not in html and "<!-- n" not in html
+    data = html.split('id="data">', 1)[1].split("</script>", 1)[0]
+    assert json.loads(data)["groups"] == ["</script><b>x"]
+
+
+def test_cli_dashboard(synthetic_run, tmp_path, capsys):  # noqa: F811
+    out = tmp_path / "conv"
+    assert main(["convert", "coffeebench", str(synthetic_run), "--out", str(out), "--ledger-only"]) == 0
+    page = tmp_path / "d" / "dash.html"
+    assert main(["dashboard", str(out), "--out", str(page), "--title", "Synth", "--note", "a note"]) == 0
+    assert "dashboard ->" in capsys.readouterr().out
+    html = page.read_text()
+    assert "<title>Synth</title>" in html and "a note" in html

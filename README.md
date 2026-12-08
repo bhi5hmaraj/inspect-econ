@@ -18,7 +18,8 @@ as `InfoEvent`s. On those you run:
 - **scoring** of judge or detector labels against a ground-truth table, plus
   lead time against the ledger shift and a treatment-vs-control comparison;
 - **business metrics** (free): per agent, per day and per market, from the
-  ledger and the benchmark's own audited outcomes, summarised across seeds.
+  ledger and the benchmark's own audited outcomes, summarised across seeds,
+  as tables or as a one-file HTML dashboard.
 
 This is the minimal version, with one adapter (CoffeeBench). The schema is not
 CoffeeBench-specific. DESIGN.md has the full design.
@@ -312,6 +313,37 @@ In Python, `inspect_econ.metrics` has `agent_metrics(ledger, outcomes)`,
 `daily_metrics`, `market_metrics`, `summarise`, `group_from_episode` and
 `load_tables(paths)`.
 
+### Dashboard
+
+`inspect-econ dashboard` writes the same numbers as one self-contained HTML
+page. It needs no server and no data files, so it opens straight from disk.
+
+```bash
+inspect-econ dashboard converted/main__* --group-by 'main__(.+?)__s' \
+    --agent roaster_A --highlight Haiku55 --title "CoffeeBench business metrics" \
+    --note "Data: SakanaAI/coffeebench-trajectories (Apache-2.0)" --out dashboard.html
+```
+
+The page has:
+
+- **Controls:** an agent, a metric and a highlighted group, used by every
+  chart. The headline names the leader on the chosen metric.
+- **Ranking:** one row per group, best first. A bar shows the mean, a whisker
+  one standard deviation, and a dot each run. Hover a row to list its runs;
+  click it to highlight the group.
+- **Day by day:** the agent's mean equity, cash or B2B sales per day. The
+  highlighted group is in blue, the other groups in grey.
+- **Market prices:** each item's volume-weighted average price per day, for
+  the highlighted group against the mean of all groups.
+- **A sortable table:** each group's mean and standard deviation on the first
+  eight metrics.
+
+Metrics shown are those present in the data. They include audited net income,
+revenue, margins, LLM cost, and net income per LLM dollar. Over the 54
+CoffeeBench main runs the page is about 0.5 MB. In Python, use
+`inspect_econ.dashboard.write_dashboard(paths, out, group_pattern)`, or
+`build_payload` and `render`.
+
 ## Reproducing the CoffeeBench paper
 
 Two scripts in `examples/coffeebench_paper/` rebuild the released dataset's
@@ -357,6 +389,7 @@ python examples/coffeebench_paper/reproduce.py $DATA $COFFEEBENCH --out repro
 | `inspect_econ.judges` | Rubrics, the per-turn judge (Scout scanner and Transect layer), the cost estimate and the spend gate |
 | `inspect_econ.score` | Labels against ground truth, agreement, ledger shift, lead time and the arm comparison |
 | `inspect_econ.metrics` | Business metrics per agent, day and market; summaries per group |
+| `inspect_econ.dashboard` | The one-file HTML dashboard (`templates/dashboard.html`) |
 | `inspect_econ._registry` | The entry point that lets `scout scan inspect_econ/<name>` resolve |
 
 ## Not supported yet
