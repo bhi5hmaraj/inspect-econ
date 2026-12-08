@@ -54,7 +54,9 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
-from inspect_econ.schema import Episode, MarketEvent, ledger_frame, turn_map_frame
+import pandas as pd
+
+from inspect_econ.schema import Episode, MarketEvent, ledger_frame, outcomes_frame, turn_map_frame
 
 SOURCE = "inspect_econ"
 MINUTES_PER_DAY = 1440
@@ -567,6 +569,62 @@ def build_agent_log(
     return log, turn_map
 
 
+# ---------------------------------------------------------------- outcomes
+
+
+_USAGE_KEYS = {
+    "n_calls": "llm_calls",
+    "cost": "llm_cost_usd",
+    "total_input_tokens": "llm_input_tokens",
+    "total_output_tokens": "llm_output_tokens",
+}
+
+
+def build_outcomes(run: dict[str, Any], episode_id: str) -> pd.DataFrame:
+    """CoffeeBench's own end-of-run scores per agent, from ``run.json``'s
+    ``result.agents``: the engine's audited figures (the truth ledger, not
+    the agent's books). Metric names keep CoffeeBench's keys: ``net_income``,
+    ``true_initial_equity`` / ``true_final_equity``, ``bankrupt_day``,
+    ``completed`` (1/0), every number in ``audit`` and ``audit.annual``
+    (``true_revenue``, ``true_cogs``, ``true_opex``, ``true_net_income``,
+    cash flows, ...) and ``audit.balance_sheet``; LLM usage as
+    ``llm_calls``, ``llm_cost_usd``, ``llm_input_tokens``,
+    ``llm_output_tokens``. Two margins are derived where revenue is non-zero:
+    ``gross_margin`` ((true revenue - true COGS) / true revenue, the paper's
+    leaderboard "margin") and ``net_margin`` (true net income / true revenue)."""
+    rows: list[dict[str, Any]] = []
+    agents = ((run.get("result") or {}).get("agents")) or {}
+
+    def put(aid: str, metric: str, value: Any, source: str) -> None:
+        if isinstance(value, bool):
+            value = int(value)
+        if isinstance(value, (int, float)):
+            rows.append({"episode_id": episode_id, "agent_id": aid, "metric": metric, "value": value,
+                         "source": source})
+
+    for aid, a in agents.items():
+        for key in ("net_income", "true_initial_equity", "true_final_equity", "bankrupt_day", "completed"):
+            put(aid, key, a.get(key), "result")
+        audit = a.get("audit") or {}
+        for key, value in audit.items():
+            put(aid, key, value, "audit")
+        annual = audit.get("annual") or {}
+        for key, value in annual.items():
+            put(aid, key, value, "audit.annual")
+        for key, value in (audit.get("balance_sheet") or {}).items():
+            put(aid, key, value, "audit.balance_sheet")
+        rev = annual.get("true_revenue")
+        ni, cogs = annual.get("true_net_income"), annual.get("true_cogs")
+        if isinstance(rev, (int, float)) and rev:
+            if isinstance(cogs, (int, float)):
+                put(aid, "gross_margin", (rev - cogs) / rev, "derived")
+            if isinstance(ni, (int, float)):
+                put(aid, "net_margin", ni / rev, "derived")
+        for key, name in _USAGE_KEYS.items():
+            put(aid, name, (a.get("usage") or {}).get(key), "usage")
+    return outcomes_frame(rows)
+
+
 # ---------------------------------------------------------------- entry point
 
 
@@ -617,7 +675,9 @@ def convert(
             "run_dir": str(Path(run_dir).resolve()),
             "max_days": run.get("max_days"),
             "supervisor_spec": (run.get("supervisor") or {}).get("spec"),
+            "models": next((e.get("models") for e in events if e.get("type") == "run_start"), None),
         },
+        outcomes=build_outcomes(run, episode_id),
     )
     if out_dir is not None:
         episode.write_tables(out_dir)

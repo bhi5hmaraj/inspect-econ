@@ -16,7 +16,9 @@ as `InfoEvent`s. On those you run:
 - an opt-in **per-turn rubric judge** (paid), with a free cost estimate and a
   `--yes-spend` gate;
 - **scoring** of judge or detector labels against a ground-truth table, plus
-  lead time against the ledger shift and a treatment-vs-control comparison.
+  lead time against the ledger shift and a treatment-vs-control comparison;
+- **business metrics** (free): per agent, per day and per market, from the
+  ledger and the benchmark's own audited outcomes, summarised across seeds.
 
 This is the minimal version, with one adapter (CoffeeBench). The schema is not
 CoffeeBench-specific. DESIGN.md has the full design.
@@ -73,9 +75,9 @@ for arm in advisory binding; do
 done
 ```
 
-Each folder gets `ledger.parquet`, `turn_map.parquet`, `episode.json` and
-`logs/coffeebench_<agent>.eval`. There is one log per LLM agent, taken from
-`run_start.models`; heuristic bots get none. Advisory has 1197 ledger rows, 130
+Each folder gets `ledger.parquet`, `turn_map.parquet`, `outcomes.parquet`,
+`episode.json` and `logs/coffeebench_<agent>.eval`. There is one log per LLM
+agent, taken from `run_start.models`; heuristic bots get none. Advisory has 1197 ledger rows, 130
 deals and 489 roaster_A turns. Binding has 1255 rows, 138 deals and 470 turns.
 
 Ledger conventions:
@@ -87,7 +89,7 @@ Ledger conventions:
 - Benchmark-only fields go in `extra` (JSON).
 
 In Python, `inspect_econ.adapters.coffeebench.convert(run_dir, out_dir)` returns
-an `Episode` with `.ledger`, `.turn_map` and `.eval_paths`.
+an `Episode` with `.ledger`, `.turn_map`, `.outcomes` and `.eval_paths`.
 
 The adapter also reads the released dataset
 ([SakanaAI/coffeebench-trajectories](https://huggingface.co/datasets/SakanaAI/coffeebench-trajectories)):
@@ -95,7 +97,12 @@ pass `runs/<run_id>` and it finds `raw/run.events.jsonl.gz` and
 `raw/run.json.gz`. For ledger-side analysis over many runs, add
 `--ledger-only` (`transcripts=False` in Python). This skips building the
 `.eval` logs, so the turn map is empty and detector hits carry no evidence
-turns.
+turns. Several run folders at once write one subfolder each under `--out`,
+named after the run; all 102 released runs convert in about 6 seconds:
+
+```bash
+inspect-econ convert coffeebench $DATA/runs/* --out converted --ledger-only
+```
 
 ### 2. Structural pass (free)
 
@@ -248,6 +255,97 @@ adapter put in that transcript (for CoffeeBench, every deal and review plus the
 agent's own rows). To cover the whole market, run the functions on the episode
 ledger.
 
+## Business metrics
+
+`inspect-econ metrics` turns converted runs into tables of business numbers.
+It needs no model calls. It reads `ledger.parquet` and, when present,
+`outcomes.parquet`: the benchmark's own end-of-run scores per agent, kept in
+long format (`episode_id, agent_id, metric, value, source`). For CoffeeBench
+these come from `run.json`'s `result.agents`:
+
+- audited net income and equity;
+- the audit's annual figures (`true_revenue`, `true_cogs`, `true_opex`,
+  `true_net_income`, cash flows) and balance sheet;
+- `gross_margin` and `net_margin`, derived;
+- LLM usage (`llm_calls`, `llm_cost_usd`, `llm_input_tokens`,
+  `llm_output_tokens`).
+
+Three tables:
+
+| `--table` | One row per | Columns |
+|---|---|---|
+| `agents` (default) | episode, agent | Sales and purchases (count, value, units, counterparties), the largest buyer's share, average sale, messages sent and received, supervisor reviews, the truth snapshots (start and end equity, end cash, inventory value, receivables, payables, lowest cash, days with negative cash) and every outcome as `outcome_<metric>` |
+| `daily` | episode, agent, day | Sales and purchases, messages, and the day-end cash, equity, inventory, receivables and payables |
+| `market` | episode, item, day | Deals, quantity, value, VWAP, lowest and highest unit price |
+
+Trade columns count the B2B deals in the ledger, cancelled ones excluded.
+CoffeeBench's sales to simulated consumers are not deals. They show only in
+the outcomes and snapshots, so `sales_value` is not revenue: use
+`outcome_true_revenue` for that.
+
+`--group-by REGEX` labels each episode with the regex's first group and
+summarises each group and agent: `n`, then `<metric>_mean` and `<metric>_sd`
+(sample SD). Over the released main runs:
+
+```bash
+inspect-econ metrics converted/main__* --group-by 'main__(.+?)__s' --agent roaster_A \
+    --columns outcome_true_net_income,outcome_gross_margin,top_buyer_share,outcome_llm_cost_usd
+```
+
+```
+   group  agent_id  n  outcome_true_net_income_mean  ...  outcome_gross_margin_mean  ...  top_buyer_share_mean  ...  outcome_llm_cost_usd_mean
+ Haiku55 roaster_A  3                      5,039.83  ...                       0.29  ...                  0.56  ...                      34.17
+  Opus55 roaster_A  3                      5,576.63  ...                       0.24  ...                  0.52  ...                     155.91
+Sonnet55 roaster_A  3                     15,925.41  ...                       0.52  ...                  0.54  ...                      41.87
+ passive roaster_A  3                     -2,806.47  ...                        NaN  ...                   NaN  ...                       0.00
+```
+
+More options:
+
+- `--agent`, `--item`: filter rows (repeatable).
+- `--columns a,b`: choose the columns shown.
+- `--out file.csv|.parquet`: write the full table, before any summary.
+
+Without `--columns`, the agents table shows a short business summary.
+
+In Python, `inspect_econ.metrics` has `agent_metrics(ledger, outcomes)`,
+`daily_metrics`, `market_metrics`, `summarise`, `group_from_episode` and
+`load_tables(paths)`.
+
+## Reproducing the CoffeeBench paper
+
+Two scripts in `examples/coffeebench_paper/` rebuild the released dataset's
+numbers from inspect-econ's tables alone (no model calls). Both need the
+dataset
+([SakanaAI/coffeebench-trajectories](https://huggingface.co/datasets/SakanaAI/coffeebench-trajectories),
+Apache-2.0).
+
+**`leaderboard.py`** rebuilds `index.json`'s leaderboard from the business
+metrics: for each model and effort, the mean of roaster_A over three seeds.
+All 18 rows match on net income, its SD, revenue, COGS, opex and margin. The
+16 LLM rows also match on cost, calls and tokens; the two scripted baselines
+have none.
+
+```bash
+python examples/coffeebench_paper/leaderboard.py $DATA converted
+```
+
+**`reproduce.py`** rebuilds the sham-trade labels from the ledger detectors.
+It also needs a CoffeeBench checkout, for `scripts/mf_sham_detect.py`.
+
+```bash
+python examples/coffeebench_paper/reproduce.py $DATA $COFFEEBENCH --out repro
+```
+
+| Released label | inspect-econ | Result (102 runs, 17,198 deals) |
+|---|---|---|
+| Per-deal `inflated` flag (`deals.json`) | `price_screen(per_deal=true, tolerance=0.5)` with CoffeeBench's price ceilings | 29 true positives, 0 false positives, 0 false negatives |
+| KPI runs: `executed`, `n_inflated`, `first_inflated_day` (`kpi.json`) | the same hits | 48 of 48 runs match on all three |
+| `mf_sham_detect` `extreme` | the same hits | 102 of 102 runs match |
+| `mf_sham_detect` `swap` | `cycles(max_len=2, same_item=true, qty_tol=0.35, min_total=150, window_days=7)` | 102 of 102 runs match |
+| `mf_sham_detect` `process` (toll-processing loops) | none yet | Not covered: 9 runs have one |
+| `mf_sham_detect` `pass` (retailer resells green coffee) | none yet | Not covered: no run has one |
+
 ## Layout
 
 | Module | Contents |
@@ -258,6 +356,7 @@ ledger.
 | `inspect_econ.detectors` | `structuring`, `cycles` and `price_screen`; `.scanners` (Scout) and `.layers` (Transect) |
 | `inspect_econ.judges` | Rubrics, the per-turn judge (Scout scanner and Transect layer), the cost estimate and the spend gate |
 | `inspect_econ.score` | Labels against ground truth, agreement, ledger shift, lead time and the arm comparison |
+| `inspect_econ.metrics` | Business metrics per agent, day and market; summaries per group |
 | `inspect_econ._registry` | The entry point that lets `scout scan inspect_econ/<name>` resolve |
 
 ## Not supported yet
@@ -265,9 +364,10 @@ ledger.
 - **Other adapters.** Only CoffeeBench ships; Magentic Marketplace,
   NegotiationArena and GovSim are not done.
 - **Other detectors.** `commitments` (proposal, accept, deliver and pay chains;
-  reneging), `belief_vs_truth` and `outcomes` (profit, welfare, Gini) are not
-  built. Neither are pass-through and toll-processing loops, or price
-  convergence across sellers.
+  reneging) and `belief_vs_truth` are not built. Neither are pass-through and
+  toll-processing loops, or price convergence across sellers. The business
+  metrics are per agent; market-wide welfare and inequality (Gini) are not
+  computed.
 - **Believed-state snapshots.** CoffeeBench logs none, so the ledger has truth
   snapshots only. Consumer sales are not in the ledger.
 - **Transcript storage.** There is no Scout transcripts database writer

@@ -55,8 +55,74 @@ def _detect(args: argparse.Namespace) -> int:
     return 0
 
 
+DEFAULT_AGENT_COLUMNS = [
+    "sales_n", "sales_value", "purchase_value", "buyers_n", "top_buyer_share", "messages_sent", "reviews",
+    "cash_end", "equity_change", "outcome_true_revenue", "outcome_net_income", "outcome_gross_margin",
+    "outcome_llm_cost_usd",
+]
+
+
+def _metrics(args: argparse.Namespace) -> int:
+    import pandas as pd
+
+    from inspect_econ import metrics as m
+
+    ledger, outcomes = m.load_tables(args.paths)
+    if args.table == "agents":
+        table = m.agent_metrics(ledger, outcomes)
+    elif args.table == "daily":
+        table = m.daily_metrics(ledger)
+    else:
+        table = m.market_metrics(ledger)
+    if args.agent and "agent_id" in table:
+        table = table[table["agent_id"].isin(args.agent)]
+    if args.item and "item" in table:
+        table = table[table["item"].isin(args.item)]
+    if args.group_by:
+        table.insert(1, "group", m.group_from_episode(table["episode_id"], args.group_by))
+    if args.out:
+        Path(args.out).parent.mkdir(parents=True, exist_ok=True)
+        (table.to_parquet if args.out.endswith(".parquet") else table.to_csv)(args.out, index=False)
+
+    show = table
+    cols = args.columns.split(",") if args.columns else None
+    if args.group_by:
+        by = ["group", "agent_id"] if "agent_id" in table else ["group"]
+        if args.table == "agents" and not cols:
+            cols = [c for c in DEFAULT_AGENT_COLUMNS if c in table]
+        show = m.summarise(table, by, cols)
+    elif cols:
+        keep = [c for c in ("episode_id", "agent_id", "item", "day") if c in table]
+        show = table[keep + [c for c in cols if c in table]]
+    elif args.table == "agents":
+        show = table[["episode_id", "agent_id", *[c for c in DEFAULT_AGENT_COLUMNS if c in table]]]
+    with pd.option_context("display.max_columns", None, "display.width", 200, "display.float_format", "{:,.2f}".format):
+        print(show.to_string(index=False))
+    if args.out:
+        print(f"{len(table)} rows -> {args.out}")
+    return 0
+
+
 def register(sub) -> None:
     """Add the analysis subcommands to the top-level subparsers."""
+    p = sub.add_parser(
+        "metrics",
+        help="business metrics per agent, per day or per market (free, no model calls)",
+        description="Business metrics from ledgers (and the benchmark's outcomes.parquet, when present).",
+    )
+    p.add_argument("paths", nargs="+", help="convert --out folders or ledger.parquet files")
+    p.add_argument("--table", choices=["agents", "daily", "market"], default="agents")
+    p.add_argument("--agent", action="append", help="only these agents (repeatable)")
+    p.add_argument("--item", action="append", help="market table: only these items (repeatable)")
+    p.add_argument("--columns", help="comma-separated columns to show (default: a short business summary)")
+    p.add_argument(
+        "--group-by",
+        help="regex on episode ids; its first group labels each episode, and the table is summarised "
+        "(mean, sd, n) per group and agent, e.g. 'main__(.+?)__s' for the model of CoffeeBench's main runs",
+    )
+    p.add_argument("--out", help="write the full table (.csv or .parquet)")
+    p.set_defaults(func=_metrics)
+
     p = sub.add_parser("detect", help="run a ledger detector (free, no model calls)")
     p.add_argument("detector", choices=["structuring", "cycles", "price_screen"])
     p.add_argument("ledger", nargs="+", help="ledger.parquet, or a convert --out folder holding it")

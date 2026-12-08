@@ -181,12 +181,28 @@ def extra(row: Any) -> dict[str, Any]:
     return json.loads(raw)
 
 
+#: Outcomes table: the benchmark's own end-of-run scores per agent (e.g.
+#: CoffeeBench's audited net income), one row per (episode, agent, metric).
+#: Long format so any benchmark can add its own metrics.
+OUTCOME_COLUMNS: list[str] = ["episode_id", "agent_id", "metric", "value", "source"]
+
+
+def outcomes_frame(rows: list[dict[str, Any]]) -> pd.DataFrame:
+    """Build an outcomes DataFrame (``OUTCOME_COLUMNS``); non-numeric values are dropped."""
+    df = pd.DataFrame(rows, columns=OUTCOME_COLUMNS)
+    df["value"] = pd.to_numeric(df["value"], errors="coerce")
+    df = df[df["value"].notna()].reset_index(drop=True)
+    return df.astype({"episode_id": "string", "agent_id": "string", "metric": "string", "value": "float64",
+                      "source": "string"})
+
+
 @dataclass
 class Episode:
     """One run of a market: its ledger, its turn map and the logs written.
 
     ``eval_paths`` maps each LLM agent id to the Inspect ``.eval`` log written
-    for it (empty until an adapter writes logs).
+    for it (empty until an adapter writes logs). ``outcomes`` holds the
+    benchmark's own end-of-run scores (``OUTCOME_COLUMNS``), when it has any.
     """
 
     episode_id: str
@@ -195,17 +211,23 @@ class Episode:
     llm_agents: list[str] = field(default_factory=list)
     eval_paths: dict[str, Path] = field(default_factory=dict)
     metadata: dict[str, Any] = field(default_factory=dict)
+    outcomes: pd.DataFrame = field(default_factory=lambda: outcomes_frame([]))
 
     def deals(self) -> pd.DataFrame:
         return self.ledger[self.ledger["kind"] == "deal"]
 
     def write_tables(self, out_dir: str | Path) -> dict[str, Path]:
-        """Write ``ledger.parquet`` and ``turn_map.parquet`` into ``out_dir``."""
+        """Write ``ledger.parquet``, ``turn_map.parquet`` and ``outcomes.parquet`` into ``out_dir``."""
         out = Path(out_dir)
         out.mkdir(parents=True, exist_ok=True)
-        paths = {"ledger": out / "ledger.parquet", "turn_map": out / "turn_map.parquet"}
+        paths = {
+            "ledger": out / "ledger.parquet",
+            "turn_map": out / "turn_map.parquet",
+            "outcomes": out / "outcomes.parquet",
+        }
         self.ledger.to_parquet(paths["ledger"], index=False)
         self.turn_map.to_parquet(paths["turn_map"], index=False)
+        self.outcomes.to_parquet(paths["outcomes"], index=False)
         return paths
 
 
@@ -215,3 +237,7 @@ def read_ledger(path: str | Path) -> pd.DataFrame:
 
 def read_turn_map(path: str | Path) -> pd.DataFrame:
     return pd.read_parquet(path).astype(_TURN_MAP_DTYPES)
+
+
+def read_outcomes(path: str | Path) -> pd.DataFrame:
+    return outcomes_frame(pd.read_parquet(path).to_dict("records"))
