@@ -134,3 +134,24 @@ def number_hits(df: pd.DataFrame) -> pd.DataFrame:
             for d, e, lab, i in zip(df["detector"], df["episode_id"], df["label"], n)
         ]
     return df
+
+
+def write_hits(hits: pd.DataFrame, path) -> None:
+    """Write a detector-results frame to Parquet (evidence turns become
+    ``{agent_id, turn}`` structs, which Parquet can store)."""
+    out = hits.copy()
+    out["evidence_turns"] = out["evidence_turns"].map(
+        lambda v: [{"agent_id": str(a), "turn": int(t)} for a, t in (v if v is not None else [])]
+    )
+    out.to_parquet(path, index=False)
+
+
+def read_hits(path) -> pd.DataFrame:
+    """Read a frame written by :func:`write_hits` back to the in-memory shape."""
+    df = pd.read_parquet(path)
+    for col in ("deal_ids", "offer_ids"):
+        df[col] = df[col].map(lambda v: [str(x) for x in v] if v is not None else [])
+    df["evidence_turns"] = df["evidence_turns"].map(
+        lambda v: [(d["agent_id"], int(d["turn"])) for d in v] if v is not None else []
+    )
+    return df

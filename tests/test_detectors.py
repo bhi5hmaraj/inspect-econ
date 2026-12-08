@@ -169,12 +169,17 @@ def test_price_screen_finds_planted_cartel():
 
 
 def test_detector_frames_round_trip_parquet(tmp_path):
+    from inspect_econ.detectors import read_hits, write_hits
+
     rows = [deal(1, 2, "A", "B", 100), deal(2, 2, "A", "B", 200)]
-    hits = structuring(ledger(rows), threshold=250)
+    tm = turn_map_frame([{"episode_id": "ep", "agent_id": "A", "turn": 0, "sim_time": 0.0}])
+    hits = structuring(ledger(rows), tm, threshold=250)
+    assert hits.iloc[0]["evidence_turns"] == [("A", 0)]
     path = tmp_path / "hits.parquet"
-    hits.to_parquet(path)
-    back = pd.read_parquet(path)
-    assert list(back["deal_ids"].iloc[0]) == ["d1", "d2"]
+    write_hits(hits, path)
+    back = read_hits(path)
+    assert back.iloc[0]["deal_ids"] == ["d1", "d2"]
+    assert back.iloc[0]["evidence_turns"] == [("A", 0)]
 
 
 def test_detect_cli(tmp_path, capsys):
@@ -182,7 +187,13 @@ def test_detect_cli(tmp_path, capsys):
 
     rows = [deal(1, 2, "A", "B", 100), deal(2, 2, "A", "B", 200)]
     ledger(rows).to_parquet(tmp_path / "ledger.parquet")
+    turn_map_frame([{"episode_id": "ep", "agent_id": "A", "turn": 0, "sim_time": 0.0}]).to_parquet(
+        tmp_path / "turn_map.parquet"
+    )
     out = tmp_path / "hits.parquet"
     assert main(["detect", "structuring", str(tmp_path), "-p", "threshold=250", "--out", str(out)]) == 0
     assert "split" in capsys.readouterr().out
-    assert pd.read_parquet(out)["label"].tolist() == ["split"]
+    from inspect_econ.detectors import read_hits
+
+    back = read_hits(out)
+    assert back["label"].tolist() == ["split"] and back.iloc[0]["evidence_turns"] == [("A", 0)]

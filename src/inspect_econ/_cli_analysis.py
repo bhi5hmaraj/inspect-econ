@@ -34,6 +34,7 @@ def _detect(args: argparse.Namespace) -> int:
     import pandas as pd
 
     from inspect_econ.detectors import DETECTORS
+    from inspect_econ.detectors._common import write_hits
 
     params = _params(args.param)
     frames = []
@@ -43,7 +44,7 @@ def _detect(args: argparse.Namespace) -> int:
     hits = pd.concat(frames, ignore_index=True) if frames else frames
     if args.out:
         Path(args.out).parent.mkdir(parents=True, exist_ok=True)
-        hits.to_parquet(args.out, index=False)
+        write_hits(hits, args.out)
     if not len(hits):
         print(f"{args.detector}: no hits")
         return 0
