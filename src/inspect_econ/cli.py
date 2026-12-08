@@ -7,7 +7,10 @@ import argparse
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="inspect-econ", description=__doc__)
-    parser.add_subparsers(dest="command", required=True)
+    sub = parser.add_subparsers(dest="command", required=True)
+    from inspect_econ.judges import run as judge_run
+
+    judge_run.add_parser(sub)
     return parser
 
 
