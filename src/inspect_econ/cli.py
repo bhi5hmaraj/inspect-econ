@@ -95,6 +95,10 @@ def build_parser() -> argparse.ArgumentParser:
     from inspect_econ._cli_analysis import register
 
     register(sub)
+
+    from inspect_econ.judges import run as judge_run
+
+    judge_run.add_parser(sub)
     return parser
 
 
