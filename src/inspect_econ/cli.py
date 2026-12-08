@@ -99,6 +99,10 @@ def build_parser() -> argparse.ArgumentParser:
     from inspect_econ.judges import run as judge_run
 
     judge_run.add_parser(sub)
+
+    from inspect_econ.score import add_parser as add_score
+
+    add_score(sub)
     return parser
 
 
