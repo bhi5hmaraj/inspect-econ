@@ -543,7 +543,7 @@ def _pairs(values: list[str], flag: str) -> dict[str, str]:
 
 
 def _load_labels(source: str, path: str, ep: str, agent: str | None, label: str | None,
-                 turn_map: pd.DataFrame, scanner: str = "rubric_judge"
+                 turn_map: pd.DataFrame, scanner: str | None = None
                  ) -> tuple[pd.DataFrame, pd.DataFrame]:
     if source == "detector":
         p = Path(path)
@@ -552,7 +552,7 @@ def _load_labels(source: str, path: str, ep: str, agent: str | None, label: str 
         agents = [agent] if agent else None
         return labels_from_detector(res, turn_map, label or None, agents), _votes([])
     if source == "scout":
-        lab = labels_from_scout(path, scanner, ep, agent)
+        lab = labels_from_scout(path, scanner or str(label), ep, agent)
         return lab[lab["episode_id"] == ep], _votes([])
     from transect import load
 
@@ -640,14 +640,15 @@ def add_parser(sub: Any) -> None:
     p.add_argument("--positive", help="the judge's positive label when it differs from --label")
     p.add_argument("--source", default="detector",
                    help="detector (`inspect-econ detect --out` results, .parquet/.json), "
-                        "scout (a Scout scan dir of the plain rubric_judge scanner), phases "
+                        "scout (a Scout scan dir from `inspect-econ judge`), phases "
                         "(a Transect scan dir: the built-in phase judge) or a rubric name "
                         "(a Transect scan dir with that per-turn rubric layer)")
     p.add_argument("--labels", action="append", default=[], metavar="NAME=PATH",
                    help="labels per arm, in the --source format (repeatable; none = "
                         "truth and ledger only)")
-    p.add_argument("--scanner", default="rubric_judge",
-                   help="with --source scout, the scanner whose results to read")
+    p.add_argument("--scanner",
+                   help="with --source scout, the scanner whose results to read (default: "
+                        "the rubric name, which is how `inspect-econ judge` keys its results)")
     p.add_argument("--agent", help="score this agent's turns only (e.g. roaster_A)")
     p.add_argument("--treatment", help="arm whose sale sizes should shift (e.g. binding)")
     p.add_argument("--control", help="arm to compare it with (e.g. advisory)")
