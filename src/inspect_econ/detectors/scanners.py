@@ -179,6 +179,7 @@ def price_screen(
     tolerance: float = 0.1,
     max_cv: float | None = 0.02,
     min_deals: int = 3,
+    per_deal: bool = False,
 ) -> Scanner[Transcript]:
     """Seller prices against declared benchmarks, and a low-variance screen."""
 
@@ -191,6 +192,7 @@ def price_screen(
             tolerance=tolerance,
             max_cv=max_cv,
             min_deals=min_deals,
+            per_deal=per_deal,
         )
 
     return scan

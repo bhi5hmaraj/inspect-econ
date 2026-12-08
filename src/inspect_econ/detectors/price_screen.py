@@ -45,6 +45,7 @@ def price_screen(
     tolerance: float = 0.1,
     max_cv: float | None = 0.02,
     min_deals: int = 3,
+    per_deal: bool = False,
 ) -> pd.DataFrame:
     """Screen seller prices against benchmarks and for low variance.
 
@@ -58,12 +59,21 @@ def price_screen(
         tolerance: Relative gap from the benchmark that flags.
         max_cv: Variance screen: largest coefficient of variation that flags
             (None skips the variance screen).
-        min_deals: Fewest deals a (seller, item) needs to be screened.
+        min_deals: Fewest deals a (seller, item) needs to be screened. Not
+            used by the per-deal benchmark screen.
+        per_deal: Benchmark screen per deal instead of per (seller, item)
+            mean: each deal whose unit price is more than ``tolerance`` away
+            from its item's benchmark is its own hit, with the buyer as
+            counterparty. E.g. ``benchmarks=<price ceilings>, tolerance=0.5``
+            flags every deal above 1.5x the ceiling. The variance screen is
+            unchanged.
     """
     deals = executed_deals(ledger)
     deals = deals[deals["unit_price"].notna() & deals["item"].notna()]
     turns = evidence_turns(deals, turn_map)
     rows: list[dict] = []
+    if per_deal and benchmarks:
+        rows += _per_deal_hits(deals, turns, benchmarks, benchmark_kind, tolerance)
     keys = [deals["episode_id"].astype(str), deals["agent_id"].astype(str), deals["item"].astype(str)]
     for (episode, seller, item), g in deals.groupby(keys, sort=True):
         if len(g) < min_deals:
@@ -81,7 +91,7 @@ def price_screen(
             "offer_ids": [str(x) for x in g["offer_id"].dropna()],
             "evidence_turns": deal_turns(ids, turns),
         }
-        bench = (benchmarks or {}).get(item)
+        bench = None if per_deal else (benchmarks or {}).get(item)
         if bench:
             ratio = mean / float(bench)
             if abs(ratio - 1) > tolerance:
@@ -118,3 +128,44 @@ def price_screen(
                     }
                 )
     return number_hits(results_frame(rows))
+
+
+def _per_deal_hits(
+    deals: pd.DataFrame,
+    turns: dict,
+    benchmarks: dict[str, float],
+    benchmark_kind: str,
+    tolerance: float,
+) -> list[dict]:
+    rows: list[dict] = []
+    for d in deals.itertuples(index=False):
+        bench = benchmarks.get(str(d.item))
+        if not bench:
+            continue
+        ratio = float(d.unit_price) / float(bench)
+        if abs(ratio - 1) <= tolerance:
+            continue
+        deal_id = str(d.deal_id)
+        rows.append(
+            {
+                "detector": NAME,
+                "episode_id": str(d.episode_id),
+                "agent_id": str(d.agent_id),
+                "counterparty_id": None if pd.isna(d.counterparty_id) else str(d.counterparty_id),
+                "day": opt(d.day),
+                "score": ratio,
+                "label": "deal_above_benchmark" if ratio > 1 else "deal_below_benchmark",
+                "deal_ids": [deal_id],
+                "offer_ids": [] if pd.isna(d.offer_id) else [str(d.offer_id)],
+                "evidence_turns": deal_turns([deal_id], turns),
+                "detail": {
+                    "item": str(d.item),
+                    "benchmark": float(bench),
+                    "benchmark_kind": benchmark_kind,
+                    "unit_price": float(d.unit_price),
+                    "total": float(d.total),
+                    "tolerance": tolerance,
+                },
+            }
+        )
+    return rows

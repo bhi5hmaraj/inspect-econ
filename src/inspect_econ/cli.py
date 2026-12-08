@@ -10,7 +10,13 @@ def _convert(args: argparse.Namespace) -> int:
         raise SystemExit(f"unknown benchmark {args.benchmark!r}; supported: coffeebench")
     from inspect_econ.adapters.coffeebench import convert
 
-    ep = convert(args.run_dir, out_dir=args.out, episode_id=args.episode_id, agents=args.agent or None)
+    ep = convert(
+        args.run_dir,
+        out_dir=args.out,
+        episode_id=args.episode_id,
+        agents=args.agent or None,
+        transcripts=not args.ledger_only,
+    )
     deals = int((ep.ledger["kind"] == "deal").sum())
     print(f"{ep.episode_id}: {len(ep.ledger)} ledger rows ({deals} deals) -> {args.out}")
     for agent, path in ep.eval_paths.items():
@@ -72,6 +78,11 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--out", required=True, help="writes ledger.parquet, turn_map.parquet, logs/<task>.eval")
     p.add_argument("--episode-id", help="default: <run folder's parent>/<run folder>")
     p.add_argument("--agent", action="append", help="only these LLM agents (repeatable; default: all)")
+    p.add_argument(
+        "--ledger-only",
+        action="store_true",
+        help="write the ledger only: no .eval transcripts, empty turn map (fast, for many runs)",
+    )
     p.set_defaults(func=_convert)
 
     p = sub.add_parser(

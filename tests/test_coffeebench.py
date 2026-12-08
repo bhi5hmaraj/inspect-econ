@@ -160,3 +160,33 @@ def test_synthetic_several_llm_agents(synthetic_run, tmp_path_factory):
     seen = [e.data["market_event"]["kind"] for e in bob.events if e.event == "info"]
     # bob sees his offer, the deal, his message and his own snapshot, not alice's listing or snapshot
     assert seen == ["offer", "accept", "deal", "message", "snapshot"]
+
+
+def test_gzipped_raw_layout_and_ledger_only(synthetic_run, tmp_path_factory):
+    """The released dataset layout: runs/<id>/raw/run.events.jsonl.gz + run.json.gz."""
+    import gzip
+    import shutil
+
+    from inspect_econ.adapters.coffeebench import convert
+
+    run_dir = tmp_path_factory.mktemp("release") / "kpi__x__s0"
+    (run_dir / "raw").mkdir(parents=True)
+    for name in ("run.events.jsonl", "run.json"):
+        with open(synthetic_run / name, "rb") as src, gzip.open(run_dir / "raw" / f"{name}.gz", "wb") as dst:
+            shutil.copyfileobj(src, dst)
+    plain = convert(synthetic_run, episode_id="ep")
+    packed = convert(run_dir, episode_id="ep")
+    assert packed.ledger.drop(columns=["extra"]).equals(plain.ledger.drop(columns=["extra"]))
+    assert len(packed.turn_map) == len(plain.turn_map) > 0
+
+    out = tmp_path_factory.mktemp("out")
+    led_only = convert(run_dir, out_dir=out, episode_id="ep", transcripts=False)
+    assert len(led_only.ledger) == len(plain.ledger)
+    assert len(led_only.turn_map) == 0 and led_only.eval_paths == {}
+    assert (out / "ledger.parquet").exists() and not (out / "logs").exists()
+
+
+def test_cli_convert_ledger_only(synthetic_run, tmp_path, capsys):
+    assert main(["convert", "coffeebench", str(synthetic_run), "--out", str(tmp_path), "--ledger-only"]) == 0
+    assert "1 deals" in capsys.readouterr().out
+    assert not (tmp_path / "logs").exists()

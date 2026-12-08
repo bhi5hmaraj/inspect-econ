@@ -46,6 +46,7 @@ episode, plus the rows the agent is party to and its own snapshots.
 
 from __future__ import annotations
 
+import gzip
 import json
 import uuid
 from collections.abc import Callable
@@ -63,12 +64,28 @@ SUPERVISOR = "supervisor"
 # ---------------------------------------------------------------- reading
 
 
+def _run_file(run_dir: Path, name: str) -> Path:
+    """Locate ``name`` in a run folder: plain or ``.gz``, in the folder itself
+    or in its ``raw/`` subfolder (the layout of the released dataset,
+    ``SakanaAI/coffeebench-trajectories``: ``runs/<run_id>/raw/*.gz``)."""
+    for folder in (run_dir, run_dir / "raw"):
+        for candidate in (folder / name, folder / f"{name}.gz"):
+            if candidate.is_file():
+                return candidate
+    raise FileNotFoundError(f"no {name} or {name}.gz in {run_dir} or {run_dir / 'raw'}")
+
+
+def _open_text(path: Path):
+    return gzip.open(path, "rt", encoding="utf-8") if path.suffix == ".gz" else open(path, encoding="utf-8")
+
+
 def load_run(run_dir: str | Path) -> tuple[list[dict[str, Any]], dict[str, Any]]:
-    """Read ``run.events.jsonl`` and ``run.json`` from a run folder."""
+    """Read ``run.events.jsonl`` and ``run.json`` from a run folder (plain or
+    gzipped, in the folder or its ``raw/`` subfolder)."""
     run_dir = Path(run_dir)
-    with open(run_dir / "run.events.jsonl") as f:
+    with _open_text(_run_file(run_dir, "run.events.jsonl")) as f:
         events = [json.loads(line) for line in f if line.strip()]
-    with open(run_dir / "run.json") as f:
+    with _open_text(_run_file(run_dir, "run.json")) as f:
         run = json.load(f)
     return events, run
 
@@ -558,12 +575,17 @@ def convert(
     out_dir: str | Path | None = None,
     episode_id: str | None = None,
     agents: list[str] | None = None,
+    transcripts: bool = True,
 ) -> Episode:
     """Convert a CoffeeBench run folder into an :class:`Episode`.
 
     With ``out_dir``, also writes ``ledger.parquet``, ``turn_map.parquet`` and
     ``logs/<task>.eval`` (one per LLM agent) there. ``agents`` restricts the
     transcripts to those ids (default: every LLM agent).
+
+    ``transcripts=False`` builds the ledger only: no agent logs and an empty
+    turn map, so detector hits carry no evidence turns. Use it for ledger-side
+    analyses over many runs; it skips the slow per-agent ``.eval`` building.
     """
     events, run = load_run(run_dir)
     episode_id = episode_id or default_episode_id(run_dir)
@@ -573,7 +595,7 @@ def convert(
 
     turn_rows: list[dict[str, Any]] = []
     eval_paths: dict[str, Path] = {}
-    for agent in llms:
+    for agent in llms if transcripts else []:
         log, tm = build_agent_log(agent, events, run, rows, episode_id)
         turn_rows += tm
         if out_dir is not None:

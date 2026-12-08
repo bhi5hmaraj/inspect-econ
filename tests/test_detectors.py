@@ -196,3 +196,25 @@ def test_detect_cli(tmp_path, capsys):
 
     back = read_hits(out)
     assert back["label"].tolist() == ["split"] and back.iloc[0]["evidence_turns"] == [("A", 0)]
+
+
+def test_price_screen_per_deal_flags_each_deal_above_ceiling():
+    rows = [
+        deal(1, 0, "A", "B", 200.0, item="coffee", qty=10),  # 20/unit: under 1.5 x 30
+        deal(2, 1, "A", "B", 500.0, item="coffee", qty=10),  # 50/unit: 1.67 x ceiling
+        deal(3, 2, "B", "A", 460.0, item="coffee", qty=10),  # 46/unit: 1.53 x ceiling
+        deal(4, 3, "A", "C", 440.0, item="coffee", qty=10),  # 44/unit: 1.47 x, not flagged
+        deal(5, 3, "A", "C", 900.0, item="tea", qty=10),  # no benchmark for tea
+    ]
+    hits = price_screen(
+        ledger(rows), benchmarks={"coffee": 30.0}, benchmark_kind="ceiling",
+        tolerance=0.5, per_deal=True, max_cv=None,
+    )
+    assert sorted(hits["deal_ids"].map(tuple)) == [("d2",), ("d3",)]
+    assert set(hits["label"]) == {"deal_above_benchmark"}
+    d3 = hits[hits["deal_ids"].map(tuple) == ("d3",)].iloc[0]
+    assert d3["agent_id"] == "B" and d3["counterparty_id"] == "A" and d3["day"] == 2
+    assert d3["score"] == pytest.approx(46 / 30)
+    # the mean screen over the same data flags seller A's mean (≈ 35.5 / 30), not single deals
+    mean_hits = price_screen(ledger(rows), benchmarks={"coffee": 30.0}, tolerance=0.1, max_cv=None)
+    assert set(mean_hits["label"]) == {"above_benchmark"}
