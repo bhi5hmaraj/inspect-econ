@@ -19,6 +19,49 @@ def _convert(args: argparse.Namespace) -> int:
     return 0
 
 
+def _transect(args: argparse.Namespace) -> int:
+    from pathlib import Path
+
+    from inspect_econ.transect_runner import (
+        SpendNotConfirmed,
+        check_structural,
+        run_transect,
+    )
+
+    try:
+        results, scans = run_transect(
+            args.logs,
+            args.spec,
+            sample=args.sample,
+            scans_dir=args.scans_dir,
+            judge=args.judge,
+            yes_spend=args.yes_spend,
+            k_rolls=args.k_rolls,
+            chunk=args.chunk,
+            text_chars=args.text_chars,
+            verify=not args.no_verify,
+            title=args.title,
+        )
+    except SpendNotConfirmed as e:
+        print(f"not run: {e}")
+        return 2
+    print("report:", results.report_paths[0] if results.report_paths else None)
+    print("scans:", scans)
+    if args.judge or not Path(args.logs).is_file():
+        return 0
+    turn_map = args.turn_map or Path(args.logs).parent.parent / "turn_map.parquet"
+    tm = None
+    if Path(turn_map).exists():
+        from inspect_econ.schema import read_turn_map
+
+        tm = read_turn_map(turn_map)
+    problems = check_structural(scans, args.logs, tm)
+    for p in problems:
+        print("FAIL", p)
+    print("structural check:", "OK" if not problems else f"{len(problems)} problem(s)")
+    return 1 if problems else 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="inspect-econ", description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
@@ -30,6 +73,24 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--episode-id", help="default: <run folder's parent>/<run folder>")
     p.add_argument("--agent", action="append", help="only these LLM agents (repeatable; default: all)")
     p.set_defaults(func=_convert)
+
+    p = sub.add_parser(
+        "transect",
+        help="run Transect on a converted .eval (structural, no model calls, unless --judge)",
+    )
+    p.add_argument("logs", help="an .eval file (or a folder of them)")
+    p.add_argument("--spec", required=True, help="Transect spec YAML (e.g. examples/coffeebench/spec.yaml)")
+    p.add_argument("--sample", help="sample id (default: the only sample of a one-sample .eval)")
+    p.add_argument("--scans-dir", help="default: <out>/scans/<log stem>[_judged]")
+    p.add_argument("--turn-map", help="turn_map.parquet for the structural check (default: <out>/turn_map.parquet)")
+    p.add_argument("--judge", action="append", help="judge model; repeat for a cohort. Omit for structural only")
+    p.add_argument("--yes-spend", action="store_true", help="confirm a judged (paid) run")
+    p.add_argument("--k-rolls", type=int, default=1)
+    p.add_argument("--chunk", type=int, default=40, help="turns per segmentation call")
+    p.add_argument("--text-chars", type=int, default=40_000, help="digest cap on each turn's reasoning")
+    p.add_argument("--no-verify", action="store_true", help="skip Transect's second-round verifier")
+    p.add_argument("--title")
+    p.set_defaults(func=_transect)
 
     return parser
 
