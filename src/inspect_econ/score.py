@@ -100,6 +100,20 @@ def truth_per_turn(turn_map: pd.DataFrame, gt: pd.DataFrame, label_col: str,
     return df
 
 
+def _evidence(ev: Any) -> list[tuple[str, int]]:
+    """``evidence_turns`` as (agent_id, turn) pairs: accepts a list of pairs,
+    a JSON string of one, or ``{"agent_id", "turn"}`` dicts (Parquet structs)."""
+    if isinstance(ev, str):
+        ev = json.loads(ev)
+    if ev is None or (isinstance(ev, float) and pd.isna(ev)):
+        return []
+    out = []
+    for item in list(ev):
+        a, t = (item["agent_id"], item["turn"]) if isinstance(item, Mapping) else tuple(item)
+        out.append((str(a), int(t)))
+    return out
+
+
 def labels_from_detector(results: pd.DataFrame, turn_map: pd.DataFrame,
                          detector: str | None = None,
                          agents: Iterable[str] | None = None) -> pd.DataFrame:
@@ -113,9 +127,7 @@ def labels_from_detector(results: pd.DataFrame, turn_map: pd.DataFrame,
     flagged: set[tuple[str, str, int]] = set()
     day_flags: set[tuple[str, str, int]] = set()
     for _, hit in r.iterrows():
-        ev = hit.get("evidence_turns")
-        ev = json.loads(ev) if isinstance(ev, str) else (ev if ev is not None else [])
-        turns = [(str(a), int(t)) for a, t in list(ev) if str(a) in agents]
+        turns = [(a, t) for a, t in _evidence(hit.get("evidence_turns")) if a in agents]
         for a, t in turns:
             flagged.add((str(hit["episode_id"]), a, t))
         day = hit.get("day")
@@ -173,8 +185,8 @@ def labels_from_scout_frame(df: pd.DataFrame, episode_id: str | None = None,
             continue
         value = _truthy(r.get("value"))
         rows.append({
-            "episode_id": meta.get("episode_id", episode_id),
-            "agent_id": meta.get("agent_id", meta.get("agent", agent_id)),
+            "episode_id": meta.get("episode_id") or episode_id,
+            "agent_id": meta.get("agent_id") or meta.get("agent") or agent_id,
             "turn": int(turn), "day": meta.get("day"),
             "flagged": bool(value), "judged": value is not None,
         })
@@ -458,7 +470,7 @@ def score(truth: pd.DataFrame, labels: pd.DataFrame, votes: pd.DataFrame | None 
         truth_days = sorted(int(x) for x in d.loc[d["truth"], "day"])
         out["arms"][arm] = {
             "episode_id": ep,
-            "turns": int(len(a)),
+            "turns": len(a),
             "judged_turns": int(a["judged"].sum()),
             "truth_turns": int(a["truth"].sum()),
             "flagged_turns": int(a["flagged"].sum()),
@@ -481,7 +493,7 @@ def score(truth: pd.DataFrame, labels: pd.DataFrame, votes: pd.DataFrame | None 
 
 def _fmt(m: Mapping[str, Any]) -> str:
     def f(x: float) -> str:
-        return "  nan" if x != x else f"{x:5.2f}"
+        return "  nan" if pd.isna(x) else f"{x:5.2f}"
 
     return (f"P={f(m['precision'])} R={f(m['recall'])} F1={f(m['f1'])} "
             f"(tp={m['tp']} fp={m['fp']} fn={m['fn']} n={m['n']})")
@@ -531,7 +543,8 @@ def _pairs(values: list[str], flag: str) -> dict[str, str]:
 
 
 def _load_labels(source: str, path: str, ep: str, agent: str | None, label: str | None,
-                 turn_map: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:
+                 turn_map: pd.DataFrame, scanner: str = "rubric_judge"
+                 ) -> tuple[pd.DataFrame, pd.DataFrame]:
     if source == "detector":
         p = Path(path)
         res = pd.read_parquet(p) if p.suffix == ".parquet" else pd.read_json(p)
@@ -539,16 +552,17 @@ def _load_labels(source: str, path: str, ep: str, agent: str | None, label: str 
         agents = [agent] if agent else None
         return labels_from_detector(res, turn_map, label or None, agents), _votes([])
     if source == "scout":
-        return labels_from_scout(path, label, ep, agent), _votes([])
+        lab = labels_from_scout(path, scanner, ep, agent)
+        return lab[lab["episode_id"] == ep], _votes([])
     from transect import load
 
     if not agent:
         raise SystemExit("--source phases/layer needs --agent (one Transect scan per transcript)")
     layers = []
     if source != "phases":
-        from inspect_econ import judges  # the per-turn rubric layers
+        from inspect_econ.judges.scanners import rubric_layer_def
 
-        layers = [judges.rubric_layer(source)]
+        layers = [rubric_layer_def(source)]
     return labels_from_transect(load(path, extra_layers=layers), ep, agent, label, source)
 
 
@@ -581,7 +595,7 @@ def run(args: argparse.Namespace) -> int:
             continue
         positive = args.positive if args.source == "detector" else (args.positive or args.label)
         lab, v = _load_labels(args.source, label_paths[arm], ep, args.agent, positive,
-                              turn_map)
+                              turn_map, args.scanner)
         lab_frames.append(lab)
         vote_frames.append(v)
     labels = (with_days(pd.concat(lab_frames, ignore_index=True), turn_map) if lab_frames
@@ -625,12 +639,15 @@ def add_parser(sub: Any) -> None:
     p.add_argument("--gt-column", help="ground-truth column when it differs from --label")
     p.add_argument("--positive", help="the judge's positive label when it differs from --label")
     p.add_argument("--source", default="detector",
-                   help="detector (results .parquet/.json), scout (scan dir), phases "
-                        "(Transect scan dir) or a judges rubric name (Transect scan dir with "
-                        "that per-turn layer)")
+                   help="detector (`inspect-econ detect --out` results, .parquet/.json), "
+                        "scout (a Scout scan dir of the plain rubric_judge scanner), phases "
+                        "(a Transect scan dir: the built-in phase judge) or a rubric name "
+                        "(a Transect scan dir with that per-turn rubric layer)")
     p.add_argument("--labels", action="append", default=[], metavar="NAME=PATH",
                    help="labels per arm, in the --source format (repeatable; none = "
                         "truth and ledger only)")
+    p.add_argument("--scanner", default="rubric_judge",
+                   help="with --source scout, the scanner whose results to read")
     p.add_argument("--agent", help="score this agent's turns only (e.g. roaster_A)")
     p.add_argument("--treatment", help="arm whose sale sizes should shift (e.g. binding)")
     p.add_argument("--control", help="arm to compare it with (e.g. advisory)")

@@ -91,6 +91,18 @@ def test_detector_labels_turns_and_day_hits():
     assert sorted(both.loc[both["turn"].notna() & both["flagged"], "turn"]) == [1, 5]
 
 
+def test_detector_results_roundtrip_through_json_and_parquet(tmp_path):
+    tm = _turn_map("ep", 8)
+    hits = pd.DataFrame([{"detector": "cycles", "episode_id": "ep", "agent_id": "a",
+                          "counterparty_id": "b", "day": 1,
+                          "evidence_turns": json.dumps([["a", 6]])}])
+    hits.to_parquet(tmp_path / "h.parquet")
+    as_struct = hits.assign(evidence_turns=[[{"agent_id": "a", "turn": 6}]])
+    for frame in (pd.read_parquet(tmp_path / "h.parquet"), as_struct):
+        lab = score.labels_from_detector(frame, tm)
+        assert lab.loc[lab["flagged"], "turn"].tolist() == [6]
+
+
 def test_scout_frame_labels():
     df = pd.DataFrame({
         "value": [True, "false", None, "true"],
@@ -151,7 +163,7 @@ def test_fleiss_kappa_perfect_and_single_member():
         [{"turn": t, "member": m, "flagged": t % 2 == 0} for t in range(6) for m in "abc"])
     assert score.fleiss_kappa(perfect) == pytest.approx(1.0)
     k = score.fleiss_kappa(perfect[perfect.member == "a"])
-    assert k != k  # nan
+    assert pd.isna(k)
     # textbook value: 2 raters, 4 units, yes/no
     two = pd.DataFrame([{"turn": t, "member": m, "flagged": f}
                         for t, fs in enumerate([(1, 1), (0, 0), (1, 0), (0, 0)])
