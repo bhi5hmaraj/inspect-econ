@@ -45,6 +45,3 @@ testpaths = ["tests"]
 default-groups = ["dev"]
 # local dev pins: the versions Transect 0.7.0 was tested with
 constraint-dependencies = ["inspect-ai==0.3.285", "inspect-scout==0.6.1"]
-# local dev: `uv sync --extra transect` uses this checkout instead of the git URL
-[tool.uv.sources]
-transect = { path = "/private/tmp/claude-501/s/625603207847/scratchpad/transect", editable = false }

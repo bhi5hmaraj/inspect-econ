@@ -923,7 +923,7 @@ requires-dist = [
     { name = "pyarrow", specifier = ">=15" },
     { name = "pydantic", specifier = ">=2.7" },
     { name = "pyyaml", specifier = ">=6.0" },
-    { name = "transect", marker = "extra == 'transect'", directory = "/private/tmp/claude-501/s/625603207847/scratchpad/transect" },
+    { name = "transect", marker = "extra == 'transect'", git = "https://github.com/AI-Safety-Institute/transect.git" },
 ]
 provides-extras = ["transect"]
 
@@ -2985,7 +2985,7 @@ wheels = [
 [[package]]
 name = "transect"
 version = "0.7.0"
-source = { directory = "/private/tmp/claude-501/s/625603207847/scratchpad/transect" }
+source = { git = "https://github.com/AI-Safety-Institute/transect.git#2655747e88a53141b769755f1cbe564cd58070b9" }
 dependencies = [
     { name = "inspect-ai" },
     { name = "inspect-scout" },
@@ -2996,33 +2996,6 @@ dependencies = [
     { name = "pydantic" },
     { name = "pyyaml" },
 ]
-
-[package.metadata]
-requires-dist = [
-    { name = "inspect-ai", specifier = ">=0.3.277" },
-    { name = "inspect-scout", specifier = ">=0.6.0" },
-    { name = "inspect-viz", specifier = ">=0.4.2" },
-    { name = "jinja2", specifier = ">=3.1.6" },
-    { name = "markdown-it-py", specifier = ">=4.2.0" },
-    { name = "pandas", specifier = ">=3.0.5" },
-    { name = "pydantic", specifier = ">=2.13.5" },
-    { name = "pyyaml", specifier = ">=6.0.3" },
-]
-
-[package.metadata.requires-dev]
-dev = [
-    { name = "anthropic", specifier = ">=2.0.0" },
-    { name = "inspect-petri", specifier = ">=3.1.1" },
-    { name = "mypy", specifier = ">=2.3.1" },
-    { name = "openai", specifier = ">=3.13.0" },
-    { name = "pandas-stubs", specifier = ">=3.0.5.260730" },
-    { name = "pre-commit", specifier = ">=4.6.2" },
-    { name = "pyright", specifier = ">=1.1.414" },
-    { name = "pytest", specifier = ">=9.1.1" },
-    { name = "ruff", specifier = ">=0.16.7" },
-    { name = "types-pyyaml", specifier = ">=6.0.12.20260906" },
-]
-ui-test = [{ name = "playwright", specifier = ">=1.62.0" }]
 
 [[package]]
 name = "typing-extensions"
