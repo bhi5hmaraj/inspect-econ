@@ -41,6 +41,12 @@ auditor_payment    BorderBrew ``auditor_payment`` (agent = payer,
 
 ``sim_time`` is in simulated minutes (1440 per day).
 
+**BorderBrew** runs (``run.json`` has ``borders``): ``unit_price`` and
+``total`` are USD on every row; listing, offer, accept, deal, delivery and
+review rows keep the quote currency, FX rate and local values in ``extra``
+(see :mod:`inspect_econ.adapters.borderbrew`, the one place for BorderBrew
+fields).
+
 **Transcripts**: per LLM agent, each ``agent_step`` becomes a ``ModelEvent``
 (reasoning = the step's thought, one ``ToolCall`` = its action) and a
 ``ToolEvent`` (result = the observation). Token usage comes from the step's
