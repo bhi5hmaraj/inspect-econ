@@ -20,9 +20,24 @@ uv sync --extra transect
 uv pip install -e /path/to/transect
 ```
 
-Run the tests with `uv run pytest`. Tests that use the CoffeeBench pilot runs read them from
-`COFFEEBENCH_PILOT_ROOT` (default: a CoffeeBench checkout beside this repository) and skip when
-the runs are absent.
+## Checks
+
+CI runs these on every push and pull request (`.github/workflows/ci.yml`). Run them before you
+commit:
+
+```bash
+uv run ruff check src tests examples
+uv run ruff format --check src tests examples
+uv run mypy
+uv run pytest
+```
+
+- **ruff** lints and formats; its rules are in `pyproject.toml`.
+- **mypy** type-checks `src/`, with `pandas-stubs` for pandas.
+- **pytest** runs on Python 3.12 and 3.13, with and without Transect. Tests that need Transect
+  skip without it.
+- **Pilot-data tests** read the CoffeeBench pilot runs from `COFFEEBENCH_PILOT_ROOT` (default: a
+  CoffeeBench checkout beside this repository) and skip when the runs are absent, as in CI.
 
 ## Commands
 
