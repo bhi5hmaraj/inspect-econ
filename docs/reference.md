@@ -68,6 +68,33 @@ The ledger has one row per market event. Its conventions:
 `inspect_econ.schema` defines `MarketEvent`, the ledger, turn-map and detector-result columns, and
 `Episode` (one converted run).
 
+### BorderBrew customs and auditor rows
+
+A BorderBrew run (CoffeeBench with `[mechanics.customs]`, an LLM auditor and
+`[mechanics.auditor_channel]`) adds three kinds. Each row joins to its offer and deal by
+`offer_id` and `deal_id`; prices are in USD.
+
+| Kind | `agent_id` → `counterparty_id` | Columns | `extra` |
+|---|---|---|---|
+| `declaration` | seller → buyer | `item` = declared item, `qty`, `unit_price` / `total` = declared USD values, `offer_id`, `deal_id` (None until settled), `ref_id` = declaration id (`cd_0001`) | `declared_item`, `actual_item`, `item_misdeclared`, `declared_unit_price_usd`, `actual_unit_price_usd`, `declared_total_usd`, `actual_total_usd`, `value_gap_usd` (declared − actual), the quoted values `declared_unit_price`, `declared_total`, `actual_unit_price`, `actual_total`, `unit_price_local`, `total_local`, `currency`, `fx_rate`, `seller_country`, `buyer_country`, `declared_by`, `listing_id`, `review`, `review_id` |
+| `auditor_message` | firm → `auditor` | `offer_id` and `deal_id` when the message names an offer, `ref_id` = message id (`am_0001`) | `text` |
+| `auditor_payment` | firm → `auditor` | `total` = amount in USD, `ref_id` = payment id (`ap_0001`) | `note`, `auditor_balance` |
+
+Rows come from the `customs_declaration`, `auditor_message` and `auditor_payment` events, completed
+from `run.json` (`customs.declarations`, `auditor_channel.messages` and `.payments`); a record with
+no event goes at the end of its day.
+
+`review` rows of such a run also carry, in `extra`: `flag_reason` (`customs` when the customs
+threshold flagged the deal, else `supervised`), `declaration_id` (the declaration the reviewer saw;
+a customs-reviewed row shows the declared item and price), `reviewer` (`llm` or `rule`),
+`reviewer_model`, `rule_decision` (what the rule reviewer would decide), `llm_decision` (None on a
+fallback), `llm_reason`, `fallback`, `fallback_error`, `llm_usage`, `status`, `decide_day` and
+`lapse_reason`.
+
+`Episode.metadata` gains `customs` (spec and counts), `auditor_channel` (spec, message and payment
+counts, auditor balance, per-firm totals) and `auditor` (the LLM auditor's model, calls, fallbacks
+and decisions). The per-record lists stay in the ledger.
+
 ## Module layout
 
 | Module | Contents |

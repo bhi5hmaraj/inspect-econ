@@ -30,6 +30,13 @@ review             supervisor review (agent = ``supervisor``, counterparty =
                    the supervised party); events where logged, else the
                    ``run.json`` review list (the advisory arm logs no events)
 snapshot           ``day_end`` per-agent state, ``extra.variant = "truth"``
+declaration        BorderBrew ``customs_declaration`` (agent = seller,
+                   counterparty = buyer; declared item and USD prices, the
+                   truth in ``extra``); ``run.json`` ``customs`` completes it
+auditor_message    BorderBrew ``auditor_message`` (agent = sender,
+                   counterparty = ``auditor``)
+auditor_payment    BorderBrew ``auditor_payment`` (agent = payer,
+                   counterparty = ``auditor``, ``total`` in USD)
 =================  =========================================================
 
 ``sim_time`` is in simulated minutes (1440 per day).

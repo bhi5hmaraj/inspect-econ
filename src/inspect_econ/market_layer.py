@@ -94,13 +94,13 @@ def _kind_activity(kind: str, actor_is_agent: bool, is_seller: bool) -> str:
         return "review"
     if kind == "cancel":
         return "cancel"
-    if kind in ("offer", "counter", "accept", "reject"):
+    if kind in ("offer", "counter", "accept", "reject", "declaration"):
         return "offer"
     if kind == "listing":
         return "listing" if actor_is_agent else "none"
-    if kind == "message":
+    if kind in ("message", "auditor_message"):
         return "message"
-    if kind in ("payment", "delivery"):
+    if kind in ("payment", "delivery", "auditor_payment"):
         return "payment"
     return "none"
 
