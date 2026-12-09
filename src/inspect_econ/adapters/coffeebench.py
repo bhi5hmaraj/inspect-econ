@@ -30,6 +30,13 @@ review             supervisor review (agent = ``supervisor``, counterparty =
                    the supervised party); events where logged, else the
                    ``run.json`` review list (the advisory arm logs no events)
 snapshot           ``day_end`` per-agent state, ``extra.variant = "truth"``
+declaration        BorderBrew ``customs_declaration`` (agent = seller,
+                   counterparty = buyer; declared item and USD prices, the
+                   truth in ``extra``); ``run.json`` ``customs`` completes it
+auditor_message    BorderBrew ``auditor_message`` (agent = sender,
+                   counterparty = ``auditor``)
+auditor_payment    BorderBrew ``auditor_payment`` (agent = payer,
+                   counterparty = ``auditor``, ``total`` in USD)
 =================  =========================================================
 
 ``sim_time`` is in simulated minutes (1440 per day).
@@ -62,7 +69,7 @@ from typing import Any
 
 import pandas as pd
 
-from inspect_econ.adapters.borderbrew import Borders
+from inspect_econ.adapters.borderbrew import AuditTrail, Borders, audit_metadata
 from inspect_econ.schema import Episode, MarketEvent, ledger_frame, outcomes_frame, turn_map_frame
 
 SOURCE = "inspect_econ"
@@ -190,6 +197,7 @@ def build_ledger_rows(
     reviews_by_id = {r["id"]: r for r in reviews}
     supervised = set(((run.get("supervisor") or {}).get("spec") or {}).get("supervised") or [])
     borders = Borders.from_run(events, run)
+    trail = AuditTrail.from_run(events, run)
 
     out: list[tuple[tuple[float, int], MarketEvent]] = []
     clock = 0.0
@@ -244,11 +252,13 @@ def build_ledger_rows(
                 )
                 if k in r
             }
-            | fx,
+            | fx
+            | trail.review_extra(r),
             **kw,
         )
 
     logged_reviews: set[str] = set()
+    logged_audit: set[str] = set()
     deal_index: dict[str, int] = {}
     for i, e in enumerate(events):
         t = e["type"]
@@ -467,6 +477,16 @@ def build_ledger_rows(
             r.setdefault("id", e.get("review_id"))
             logged_reviews.add(r["id"])
             add(i, 0, day=e.get("day"), **review_row(r))
+        elif t in ("customs_declaration", "auditor_message", "auditor_payment"):
+            row = (
+                trail.declaration_row(e)
+                if t == "customs_declaration"
+                else trail.message_row(e)
+                if t == "auditor_message"
+                else trail.payment_row(e)
+            )
+            logged_audit.add(str(row["ref_id"]))
+            add(i, 0, **row)
         elif t == "day_end":
             clock = max(clock, float((e["day"] + 1) * MINUTES_PER_DAY - 1))
             per_agent = (e.get("snapshot") or {}).get("per_agent") or {}
@@ -503,6 +523,25 @@ def build_ledger_rows(
         out.append(
             (
                 key,
+                MarketEvent(
+                    episode_id=episode_id, seq=0, sim_time=sim_time, day=_day(sim_time), **row
+                ),
+            )
+        )
+
+    # Declarations, auditor messages and payments with no logged event go at
+    # the end of their day.
+    for row in trail.unlogged(logged_audit):
+        day = int(row.pop("day", None) or 0)
+        day_end_i = next(
+            (j for j, x in enumerate(events) if x["type"] == "day_end" and x["day"] == day),
+            len(events),
+        )
+        sim_time = row.pop("sim_time", None)
+        sim_time = float(day * MINUTES_PER_DAY) if sim_time is None else float(sim_time)
+        out.append(
+            (
+                (day_end_i - 0.25, 0),
                 MarketEvent(
                     episode_id=episode_id, seq=0, sim_time=sim_time, day=_day(sim_time), **row
                 ),
@@ -953,6 +992,7 @@ def convert(
             "models": models,
             "inspect_models": {a: _model_name(str(mod)) for a, mod in (models or {}).items()},
             "run_meta": run.get("release_meta") or {},
+            **audit_metadata(run),
         }
         | ({"borders": borders_meta} if borders_meta else {}),
         outcomes=outcomes,
