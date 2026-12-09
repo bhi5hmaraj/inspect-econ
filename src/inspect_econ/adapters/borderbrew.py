@@ -350,6 +350,9 @@ class AuditTrail:
     auditor_calls: dict[str, dict[str, Any]] = field(default_factory=dict)
     deal_by_offer: dict[str, str] = field(default_factory=dict)
     customs_on: bool = False
+    #: True when the run has customs, the auditor channel or an LLM auditor;
+    #: else :meth:`review_extra` adds nothing, so older runs convert as before.
+    active: bool = False
 
     @classmethod
     def from_run(cls, events: list[dict[str, Any]], run: dict[str, Any]) -> AuditTrail:
@@ -366,6 +369,14 @@ class AuditTrail:
         for e in events:
             if e.get("type") == "auditor_review" and e.get("review_id"):
                 trail.auditor_calls[str(e["review_id"])] = e
+        sup = run.get("supervisor") or {}
+        trail.active = bool(
+            customs
+            or channel
+            or trail.auditor_calls
+            or sup.get("auditor")
+            or (sup.get("spec") or {}).get("reviewer") == "llm"
+        )
         return trail
 
     # -- rows: keyword arguments for MarketEvent (no episode_id / seq) ----------
@@ -455,7 +466,10 @@ class AuditTrail:
     def review_extra(self, r: dict[str, Any]) -> dict[str, Any]:
         """BorderBrew fields of a supervisor review record, for its row's
         ``extra``: why it was flagged, the declaration it saw and the LLM
-        auditor's call (decision, reason, model, fallback, rule decision)."""
+        auditor's call (decision, reason, model, fallback, rule decision).
+        Empty for a run with none of these mechanics."""
+        if not self.active:
+            return {}
         out = {k: r[k] for k in REVIEW_EXTRA if k in r}
         customs = r.get("customs") or {}
         if self.customs_on or r.get("flag_reason"):

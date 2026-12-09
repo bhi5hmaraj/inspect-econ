@@ -99,8 +99,8 @@ holds the run's home currency, countries, rate specs, rate path and per-currency
 
 ### BorderBrew customs and auditor rows
 
-A BorderBrew run (CoffeeBench with `[mechanics.customs]`, an LLM auditor and
-`[mechanics.auditor_channel]`) adds three kinds. Each row joins to its offer and deal by
+A BorderBrew run with `[mechanics.customs]`, an LLM auditor or
+`[mechanics.auditor_channel]` adds three kinds. Each row joins to its offer and deal by
 `offer_id` and `deal_id`; prices are in USD.
 
 | Kind | `agent_id` → `counterparty_id` | Columns | `extra` |
@@ -131,7 +131,7 @@ and decisions). The per-record lists stay in the ledger.
 | `inspect_econ.schema` | `MarketEvent`, the table columns and `Episode` |
 | `inspect_econ.adapters` | The adapter registry: built-ins plus the `inspect_econ.adapters` entry point |
 | `inspect_econ.adapters.coffeebench` | CoffeeBench `run.events.jsonl` and `run.json` to an `Episode` and `.eval` logs |
-| `inspect_econ.adapters.borderbrew` | BorderBrew fields for the CoffeeBench adapter: currencies and FX rates |
+| `inspect_econ.adapters.borderbrew` | BorderBrew fields for the CoffeeBench adapter: currencies and FX rates, customs declarations, LLM-auditor reviews and the auditor channel |
 | `inspect_econ.metrics` | Business metrics per agent, day and market, and group summaries |
 | `inspect_econ.eval_scores` | Business metrics as Inspect scores and viewer settings; the `eval-logs` writer |
 | `inspect_econ.dashboard` | The one-file HTML dashboard (`templates/dashboard.html`) |
