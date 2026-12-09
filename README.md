@@ -7,6 +7,9 @@ market study needs on top: business metrics, deal detectors and a market timelin
 
 One adapter ships, for [CoffeeBench](https://github.com/SakanaAI/CoffeeBench). A
 [skill](.claude/skills/add-econ-benchmark/SKILL.md) walks a coding agent through adding another.
+It also reads BorderBrew runs (CoffeeBench with countries and currencies): ledger prices are in
+USD, with each quote's local currency, price and FX rate kept beside it
+([reference](docs/reference.md#borderbrew-runs)).
 
 ![The Transect report with the market timeline: an activity band, deal sizes against the $250 review threshold, flagged deals, sales and equity on the agent's turn axis](docs/images/transect-market-judged.png)
 
