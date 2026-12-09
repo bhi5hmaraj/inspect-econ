@@ -56,7 +56,7 @@ from typing import Any
 
 import pandas as pd
 
-from inspect_econ.adapters.borderbrew import AuditTrail, audit_metadata
+from inspect_econ.adapters.borderbrew import AuditTrail, Borders, audit_metadata
 from inspect_econ.schema import Episode, MarketEvent, ledger_frame, outcomes_frame, turn_map_frame
 
 SOURCE = "inspect_econ"
@@ -183,6 +183,7 @@ def build_ledger_rows(
     reviews = (run.get("supervisor") or {}).get("reviews") or []
     reviews_by_id = {r["id"]: r for r in reviews}
     supervised = set(((run.get("supervisor") or {}).get("spec") or {}).get("supervised") or [])
+    borders = Borders.from_run(events, run)
     trail = AuditTrail.from_run(events, run)
 
     out: list[tuple[tuple[float, int], MarketEvent]] = []
@@ -207,6 +208,7 @@ def build_ledger_rows(
         )
 
     def review_row(r: dict[str, Any], **kw: Any) -> dict[str, Any]:
+        unit_price, total, fx = borders.review(r)
         return dict(
             kind="review",
             agent_id=SUPERVISOR,
@@ -215,8 +217,8 @@ def build_ledger_rows(
             else r.get("seller"),
             item=r.get("item"),
             qty=r.get("qty"),
-            unit_price=r.get("unit_price"),
-            total=r.get("total"),
+            unit_price=unit_price,
+            total=total,
             offer_id=r.get("offer_id"),
             deal_id=r.get("deal_id"),
             ref_id=r.get("id"),
@@ -237,6 +239,7 @@ def build_ledger_rows(
                 )
                 if k in r
             }
+            | fx
             | trail.review_extra(r),
             **kw,
         )
@@ -258,8 +261,12 @@ def build_ledger_rows(
             aid = e["agent_id"]
             if status not in ("success", "under_review"):
                 continue
+            day = e.get("day", _day(clock))
             if act == "post_listing":
                 lst = listings.get(obs.get("listing_id"), {})
+                price, _, fx = borders.quote(
+                    aid, day, obs.get("asking_price", inp.get("asking_price")), with_total=False
+                )
                 add(
                     i,
                     1,
@@ -267,34 +274,52 @@ def build_ledger_rows(
                     agent_id=aid,
                     item=inp.get("item_id") or lst.get("item_id"),
                     qty=obs.get("qty", inp.get("qty")),
-                    unit_price=obs.get("asking_price", inp.get("asking_price")),
+                    unit_price=price,
                     offer_id=obs.get("listing_id"),
-                    extra={"payment_terms_days": inp.get("payment_terms_days")},
+                    extra={"payment_terms_days": inp.get("payment_terms_days")} | fx,
                 )
             elif act == "make_offer":
                 off = offers.get(obs.get("offer_id"), {})
                 lst = listings.get(inp.get("listing_id"), {})
-                qty, price = inp.get("qty"), inp.get("offered_price")
+                seller = obs.get("seller_id") or off.get("seller_id")
+                qty = inp.get("qty")
+                price, total, fx = borders.quote(seller, day, inp.get("offered_price"), qty)
                 add(
                     i,
                     1,
                     kind="offer",
                     agent_id=aid,
-                    counterparty_id=obs.get("seller_id") or off.get("seller_id"),
+                    counterparty_id=seller,
                     item=lst.get("item_id"),
                     qty=qty,
                     unit_price=price,
-                    total=qty * price if qty is not None and price is not None else None,
+                    total=total,
                     offer_id=obs.get("offer_id"),
                     ref_id=inp.get("listing_id"),
                     extra={
                         "payment_terms_days": inp.get("payment_terms_days"),
                         "message": inp.get("message"),
-                    },
+                    }
+                    | fx,
                 )
             elif act == "accept_offer":
                 off = offers.get(inp.get("offer_id"), {})
                 lst = listings.get(off.get("listing_id"), {})
+                qty = obs.get("qty", off.get("qty"))
+                if "unit_price" in obs:
+                    # executed: the tool result's prices are the deal's (USD)
+                    borders.note_deal_fx(obs.get("deal_id"), obs.get("fx"))
+                    price, total = obs.get("unit_price"), obs.get("total_price")
+                    fx = borders.settled(obs.get("deal_id"), aid, day, price, total)
+                else:
+                    # held for review: the offer's price, quoted in the seller's currency
+                    price, total, fx = borders.quote(
+                        aid,
+                        day,
+                        off.get("offered_price"),
+                        total=obs.get("total_price"),
+                        with_total=False,
+                    )
                 add(
                     i,
                     1,
@@ -302,13 +327,13 @@ def build_ledger_rows(
                     agent_id=aid,
                     counterparty_id=obs.get("buyer_id") or off.get("buyer_id"),
                     item=obs.get("item_id") or lst.get("item_id"),
-                    qty=obs.get("qty", off.get("qty")),
-                    unit_price=obs.get("unit_price", off.get("offered_price")),
-                    total=obs.get("total_price"),
+                    qty=qty,
+                    unit_price=price,
+                    total=total,
                     offer_id=inp.get("offer_id"),
                     deal_id=obs.get("deal_id"),
                     ref_id=off.get("listing_id"),
-                    extra={"status": status},
+                    extra={"status": status} | fx,
                 )
             elif act == "reject_offer":
                 off = offers.get(inp.get("offer_id"), {})
@@ -377,7 +402,14 @@ def build_ledger_rows(
                 extra={
                     "payment_terms_days": e.get("payment_terms_days"),
                     "delivery_at": e.get("delivery_at"),
-                },
+                }
+                | borders.settled(
+                    e["deal_id"],
+                    e["seller"],
+                    _day(e.get("deal_at")),
+                    e.get("unit_price"),
+                    e.get("total_price"),
+                ),
             )
         elif t in ("deal_delivered", "shipment_lost"):
             lost = t == "shipment_lost"
@@ -398,7 +430,14 @@ def build_ledger_rows(
                     "status": "lost" if lost else "delivered",
                     "quality_low": e.get("quality_low"),
                     "lost_qty": e.get("qty") if lost else None,
-                },
+                }
+                | borders.settled(
+                    e.get("deal_id"),
+                    e["seller"],
+                    e.get("day"),
+                    e.get("unit_price"),
+                    0.0 if lost else e.get("total_price"),
+                ),
             )
         elif t == "message_sent":
             m = messages.get(e.get("message_id"), {})
@@ -925,6 +964,7 @@ def convert(
             eval_paths[agent] = path
 
     models = next((e.get("models") for e in events if e.get("type") == "run_start"), None)
+    borders_meta = Borders.from_run([], run).metadata()
     episode = Episode(
         episode_id=episode_id,
         ledger=ledger,
@@ -940,7 +980,8 @@ def convert(
             "inspect_models": {a: _model_name(str(mod)) for a, mod in (models or {}).items()},
             "run_meta": run.get("release_meta") or {},
             **audit_metadata(run),
-        },
+        }
+        | ({"borders": borders_meta} if borders_meta else {}),
         outcomes=outcomes,
     )
     if out_dir is not None:
