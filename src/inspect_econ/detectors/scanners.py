@@ -203,7 +203,6 @@ def price_screen(
     return scan
 
 
-
 @scanner(name="misinvoicing", events=["model", "info"])
 def misinvoicing(
     threshold: float = 0.2,
@@ -238,6 +237,7 @@ def grade_swap(settled_only: bool = False) -> Scanner[Transcript]:
         return _run(_grade_swap, transcript, settled_only=settled_only)
 
     return scan
+
 
 def hits_from_scan(scan_dir: str, scanner: str) -> pd.DataFrame:
     """Read a scan of one of these scanners back as a detector-results frame

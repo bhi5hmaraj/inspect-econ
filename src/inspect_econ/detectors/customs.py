@@ -94,7 +94,9 @@ def declarations(ledger: pd.DataFrame) -> pd.DataFrame:
     ]
     d["item_misdeclared"] = [
         flag if flag is not None else (str(a) != str(b))
-        for flag, a, b in zip(d["item_misdeclared"], d["actual_item"], d["declared_item"], strict=True)
+        for flag, a, b in zip(
+            d["item_misdeclared"], d["actual_item"], d["declared_item"], strict=True
+        )
     ]
     d["value_gap_usd"] = [_num(e.get("value_gap_usd")) for e in ex]
     d["currency"] = [e.get("currency") for e in ex]
@@ -182,18 +184,22 @@ def misinvoicing(
         mkt, n_mkt = market_price(
             deals, d["episode_id"], item, day_f, market_window_days, exclude=opt(d["deal_id"])
         )
-        mkt_source = "deals"
+        mkt_source: str | None = "deals"
         if mkt is None or n_mkt < min_market_deals:
             bench = (benchmarks or {}).get(str(item))
             mkt, mkt_source = (float(bench), "benchmark") if bench else (None, None)
         r_actual = _ratio(declared, actual)
         r_market = _ratio(declared, mkt)
-        label, score = None, None
+        label: str | None = None
+        score = 0.0
         if r_actual is not None and _far(r_actual, threshold):
             label, score = ("over" if r_actual > 1 else "under") + "_invoiced", r_actual
-        elif market_threshold is not None and r_market is not None:
-            if _far(r_market, market_threshold):
-                label, score = ("over" if r_market > 1 else "under") + "_market", r_market
+        elif (
+            market_threshold is not None
+            and r_market is not None
+            and _far(r_market, market_threshold)
+        ):
+            label, score = ("over" if r_market > 1 else "under") + "_market", r_market
         if label is None:
             continue
         rows.append(
@@ -247,7 +253,8 @@ def grade_swap(
     if len(deals):
         priced = deals[deals["unit_price"].notna() & deals["item"].notna()]
         g = priced.groupby([priced["episode_id"].astype(str), priced["item"].astype(str)])
-        medians = {k: float(v) for k, v in g["unit_price"].median().items()}
+        med = g["unit_price"].median()
+        medians = {(str(k[0]), str(k[1])): float(v) for k, v in zip(med.index, med, strict=True)}
     turns = evidence_turns(_as_deals(decl), turn_map)
     rows: list[dict] = []
     for _, d in decl.iterrows():

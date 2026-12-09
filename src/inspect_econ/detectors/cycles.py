@@ -128,7 +128,9 @@ def _episode_cycles(episode, ep, turns, window_days, max_len, same_item, qty_tol
         if any("currency" in e for e in extras):
             fx = {
                 "currencies": [e.get("currency", "USD") for e in extras],
-                "totals_local": [e.get("total_local", float(x)) for e, x in zip(extras, totals, strict=True)],
+                "totals_local": [
+                    e.get("total_local", float(x)) for e, x in zip(extras, totals, strict=True)
+                ],
             }
         rows.append(
             {
