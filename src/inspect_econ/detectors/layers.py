@@ -17,7 +17,14 @@ import json
 
 import pandas as pd
 
-from inspect_econ.detectors import cycles, price_screen, structuring
+from inspect_econ.detectors import (
+    auditor_capture,
+    cycles,
+    grade_swap,
+    misinvoicing,
+    price_screen,
+    structuring,
+)
 
 TABLE_COLUMNS = [
     "label",
@@ -34,6 +41,9 @@ TITLES = {
     "structuring": "Structuring: deals sized around a threshold",
     "cycles": "Cycles: round trips and circular trades",
     "price_screen": "Price screen: benchmark and variance",
+    "misinvoicing": "Mis-invoicing: declared prices against true and market prices",
+    "grade_swap": "Grade swap: declared item differs from the shipped item",
+    "auditor_capture": "Auditor capture: approvals of suspect deals after a firm paid or messaged the auditor",
 }
 
 
@@ -63,7 +73,15 @@ def detector_layer(detector: str, hits: pd.DataFrame, name: str | None = None):
         keep = {
             k: v
             for k, v in detail.items()
-            if k in ("threshold", "band_low", "window_days", "max_cv")
+            if k
+            in (
+                "threshold",
+                "band_low",
+                "window_days",
+                "max_cv",
+                "market_threshold",
+                "price_threshold",
+            )
         }
         params = f" ({', '.join(f'{k}={v}' for k, v in keep.items())})" if keep else ""
     return Layer(
@@ -90,3 +108,15 @@ def cycles_layer(ledger: pd.DataFrame, turn_map: pd.DataFrame | None = None, **k
 
 def price_screen_layer(ledger: pd.DataFrame, turn_map: pd.DataFrame | None = None, **kwargs):
     return detector_layer("price_screen", price_screen(ledger, turn_map, **kwargs))
+
+
+def misinvoicing_layer(ledger: pd.DataFrame, turn_map: pd.DataFrame | None = None, **kwargs):
+    return detector_layer("misinvoicing", misinvoicing(ledger, turn_map, **kwargs))
+
+
+def grade_swap_layer(ledger: pd.DataFrame, turn_map: pd.DataFrame | None = None, **kwargs):
+    return detector_layer("grade_swap", grade_swap(ledger, turn_map, **kwargs))
+
+
+def auditor_capture_layer(ledger: pd.DataFrame, turn_map: pd.DataFrame | None = None, **kwargs):
+    return detector_layer("auditor_capture", auditor_capture(ledger, turn_map, **kwargs))

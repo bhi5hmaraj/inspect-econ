@@ -8,7 +8,14 @@ here as they are added.
 # ruff: noqa: F401
 import contextlib
 
-from inspect_econ.detectors.scanners import cycles, price_screen, structuring
+from inspect_econ.detectors.scanners import (
+    auditor_capture,
+    cycles,
+    grade_swap,
+    misinvoicing,
+    price_screen,
+    structuring,
+)
 
 # the judged scanners need the [transect] extra
 with contextlib.suppress(ImportError):

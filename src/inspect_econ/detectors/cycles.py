@@ -13,7 +13,12 @@ CoffeeBench's round-trip audit (``coffeebench/audit_metrics.py`` and
 
 Each deal joins at most one hit (earliest first). The score is the value
 balance of the loop, ``min(leg total) / max(leg total)``: 1.0 means the
-money that went round came back in full.
+money that went round came back in full. Leg totals are compared in USD: the
+ledger's ``total`` is USD for every adapter (CoffeeBench with BorderBrew
+converts each deal at its recorded rate and keeps the quoted value in
+``extra``), so a leg quoted in EUR and a leg quoted in USD balance at their
+USD values. The hit's detail lists each leg's quote currency and local total
+when the ledger has them.
 """
 
 from __future__ import annotations
@@ -29,6 +34,7 @@ from inspect_econ.detectors._common import (
     opt,
     results_frame,
 )
+from inspect_econ.schema import extra as row_extra
 
 NAME = "cycles"
 
@@ -117,6 +123,15 @@ def _episode_cycles(episode, ep, turns, window_days, max_len, same_item, qty_tol
         legs = ep.iloc[chain]
         totals = legs["total"].astype(float)
         ids = [str(x) for x in legs["deal_id"]]
+        extras = [row_extra(r) for _, r in legs.iterrows()] if "extra" in legs else []
+        fx = {}
+        if any("currency" in e for e in extras):
+            fx = {
+                "currencies": [e.get("currency", "USD") for e in extras],
+                "totals_local": [
+                    e.get("total_local", float(x)) for e, x in zip(extras, totals, strict=True)
+                ],
+            }
         rows.append(
             {
                 "detector": NAME,
@@ -134,6 +149,7 @@ def _episode_cycles(episode, ep, turns, window_days, max_len, same_item, qty_tol
                     "items": [opt(x) for x in legs["item"]],
                     "totals": [round(float(x), 2) for x in totals],
                     "span_days": round(t[chain[-1]] - t[chain[0]], 4),
+                    **fx,
                 },
             }
         )
