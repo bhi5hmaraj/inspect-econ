@@ -36,6 +36,9 @@ EventKind = Literal[
     "message",
     "snapshot",
     "review",
+    "declaration",
+    "auditor_message",
+    "auditor_payment",
 ]
 EVENT_KINDS: tuple[str, ...] = EventKind.__args__  # type: ignore[attr-defined]
 
@@ -125,7 +128,12 @@ class MarketEvent(BaseModel):
     agent and the goods the other way. For ``message`` the actor is the
     sender and the counterparty the recipient (``None`` for a broadcast).
     For ``review`` (an overseer's decision on a deal or offer) the actor is
-    the reviewer and the counterparty the reviewed agent. ``snapshot`` rows
+    the reviewer and the counterparty the reviewed agent. A ``declaration``
+    (a customs declaration of a cross-border deal) has the seller as actor
+    and the buyer as counterparty, with the *declared* item and prices in the
+    columns and the true ones in ``extra``. ``auditor_message`` and
+    ``auditor_payment`` (a firm's private channel to the deal auditor) have
+    the firm as actor and ``"auditor"`` as counterparty. ``snapshot`` rows
     keep their state in ``extra`` (``{"variant": "truth"|"believed", ...}``).
     """
 
