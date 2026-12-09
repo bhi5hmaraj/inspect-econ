@@ -204,7 +204,14 @@ def register(sub) -> None:
     p = sub.add_parser("detect", help="run a ledger detector (free, no model calls)")
     p.add_argument(
         "detector",
-        choices=["structuring", "cycles", "price_screen", "misinvoicing", "grade_swap"],
+        choices=[
+            "structuring",
+            "cycles",
+            "price_screen",
+            "misinvoicing",
+            "grade_swap",
+            "auditor_capture",
+        ],
     )
     p.add_argument("ledger", nargs="+", help="ledger.parquet, or a convert --out folder holding it")
     p.add_argument("--turn-map", help="default: turn_map.parquet next to the ledger")

@@ -9,6 +9,7 @@ here as they are added.
 import contextlib
 
 from inspect_econ.detectors.scanners import (
+    auditor_capture,
     cycles,
     grade_swap,
     misinvoicing,

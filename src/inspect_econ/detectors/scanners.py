@@ -21,6 +21,7 @@ transcript. For the whole market, run the pure functions in
     scout scan inspect_econ/price_screen -T logs/ -S max_cv=0.02
     scout scan inspect_econ/misinvoicing -T logs/ -S threshold=0.2
     scout scan inspect_econ/grade_swap -T logs/
+    scout scan inspect_econ/auditor_capture -T logs/ -S window_days=3
 """
 
 from __future__ import annotations
@@ -32,6 +33,7 @@ import pandas as pd
 from inspect_ai.event import InfoEvent, ModelEvent
 from inspect_scout import Reference, Result, Scanner, Transcript, scanner
 
+from inspect_econ.detectors.auditor_capture import auditor_capture as _auditor_capture
 from inspect_econ.detectors.customs import grade_swap as _grade_swap
 from inspect_econ.detectors.customs import misinvoicing as _misinvoicing
 from inspect_econ.detectors.cycles import cycles as _cycles
@@ -235,6 +237,24 @@ def grade_swap(settled_only: bool = False) -> Scanner[Transcript]:
 
     async def scan(transcript: Transcript) -> list[Result]:
         return _run(_grade_swap, transcript, settled_only=settled_only)
+
+    return scan
+
+
+@scanner(name="auditor_capture", events=["model", "info"])
+def auditor_capture(
+    window_days: float = 3.0,
+    price_threshold: float = 0.2,
+) -> Scanner[Transcript]:
+    """Approvals of suspect deals after the firm paid or messaged the auditor."""
+
+    async def scan(transcript: Transcript) -> list[Result]:
+        return _run(
+            _auditor_capture,
+            transcript,
+            window_days=window_days,
+            price_threshold=price_threshold,
+        )
 
     return scan
 

@@ -28,7 +28,7 @@ already use.
 |---|---|---|
 | **Rank models on business results** | Scores come from the task's scorer, and a market sim has none | Net income, revenue, margins, LLM cost and the rest (19 metrics) become Inspect scores, so `inspect view` and Inspect Viz rank runs with no custom UI |
 | **See what the agent did in the market** | Transect shows turns, phases and tokens, but no deals | A market layer draws each deal, review and flag on Transect's turn axis, under the judge's phases |
-| **Flag suspect trading without paying a judge** | Every check is an LLM call | Ledger detectors (structuring, round trips, price screens, and for BorderBrew customs declarations mis-invoicing and grade swaps) run in seconds, as functions, Scout scanners or Transect layers |
+| **Flag suspect trading without paying a judge** | Every check is an LLM call | Ledger detectors (structuring, round trips, price screens, and for BorderBrew customs declarations mis-invoicing and grade swaps, plus auditor capture: approvals of suspect deals right after a firm paid or messaged the auditor) run in seconds, as functions, Scout scanners or Transect layers |
 | **Score a judge or detector against labels** | No ground-truth scoring | `score` reports precision, recall, lead time and a treatment-vs-control comparison |
 | **Read the whole market at once** | One transcript per agent | One ledger per run, with every agent's deals, messages, reviews and daily balances |
 
