@@ -46,9 +46,11 @@ def deal(seq, day, seller, buyer, unit_price, item="green", qty=10.0, deal_id=No
 def decl(
     seq, day, seller, buyer, declared_item, declared_price, actual_item, actual_price, deal_id
 ):
-    """A declaration row as the BorderBrew adapter writes it: item and prices
-    are the declared ones (USD), the truth is in extra."""
-    qty = 10.0
+    """A declaration row the way the BorderBrew adapter writes it
+    (``adapters/borderbrew.py``, ``declaration_row``): the declared item and
+    declared USD prices in the columns, both sides in ``extra`` (USD and the
+    seller's quote currency, here EUR at 1.08 USD per EUR)."""
+    qty, fx = 10.0, 1.08
     return {
         "episode_id": "ep",
         "seq": seq,
@@ -66,14 +68,28 @@ def decl(
         "deal_id": deal_id,
         "ref_id": f"cd_{seq:04d}",
         "extra": {
+            "declared_item": declared_item,
             "actual_item": actual_item,
+            "item_misdeclared": declared_item != actual_item,
+            "declared_unit_price": round(declared_price / fx, 2),
+            "declared_total": round(declared_price * qty / fx, 2),
+            "actual_unit_price": round(actual_price / fx, 2),
+            "actual_total": round(actual_price * qty / fx, 2),
+            "declared_unit_price_usd": declared_price,
+            "declared_total_usd": declared_price * qty,
             "actual_unit_price_usd": actual_price,
             "actual_total_usd": actual_price * qty,
-            "item_misdeclared": declared_item != actual_item,
             "value_gap_usd": round((declared_price - actual_price) * qty, 2),
             "currency": "EUR",
-            "fx_rate": 1.08,
+            "fx_rate": fx,
+            "seller_country": "Germany",
+            "buyer_country": "USA",
+            "declared_by": ["offer_seller"] if declared_price != actual_price else [],
+            "listing_id": f"l{seq}",
+            "review": False,
             "review_id": None,
+            "unit_price_local": round(declared_price / fx, 2),
+            "total_local": round(declared_price * qty / fx, 2),
         },
     }
 

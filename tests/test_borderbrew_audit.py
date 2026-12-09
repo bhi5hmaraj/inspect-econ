@@ -294,11 +294,13 @@ def test_run_without_borderbrew_gets_no_new_fields():
     run = _run()
     for k in ("customs", "auditor_channel"):
         run.pop(k)
+    run["supervisor"].pop("auditor")
+    run["supervisor"]["spec"].pop("reviewer")
     rv = run["supervisor"]["reviews"][0]
     for k in list(rv):
         if k not in ("id", "offer_id", "seller", "buyer", "item", "qty", "outcome", "deal_id"):
             rv.pop(k)
-    run["supervisor"].pop("auditor")
+    rv.update(status="decided", decide_day=1, lapse_reason=None)  # rule-reviewer fields
     events = [
         e
         for e in _events()
