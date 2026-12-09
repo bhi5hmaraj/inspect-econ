@@ -19,6 +19,8 @@ transcript. For the whole market, run the pure functions in
     scout scan inspect_econ/structuring -T logs/ -S threshold=250 -S band_low=150
     scout scan inspect_econ/cycles -T logs/
     scout scan inspect_econ/price_screen -T logs/ -S max_cv=0.02
+    scout scan inspect_econ/misinvoicing -T logs/ -S threshold=0.2
+    scout scan inspect_econ/grade_swap -T logs/
 """
 
 from __future__ import annotations
@@ -30,6 +32,8 @@ import pandas as pd
 from inspect_ai.event import InfoEvent, ModelEvent
 from inspect_scout import Reference, Result, Scanner, Transcript, scanner
 
+from inspect_econ.detectors.customs import grade_swap as _grade_swap
+from inspect_econ.detectors.customs import misinvoicing as _misinvoicing
 from inspect_econ.detectors.cycles import cycles as _cycles
 from inspect_econ.detectors.price_screen import price_screen as _price_screen
 from inspect_econ.detectors.structuring import structuring as _structuring
@@ -198,6 +202,42 @@ def price_screen(
 
     return scan
 
+
+
+@scanner(name="misinvoicing", events=["model", "info"])
+def misinvoicing(
+    threshold: float = 0.2,
+    market_threshold: float | None = 0.5,
+    market_window_days: float = 0.0,
+    min_market_deals: int = 1,
+    benchmarks: dict[str, float] | None = None,
+    settled_only: bool = False,
+) -> Scanner[Transcript]:
+    """Customs declarations priced far from the true or the market price (USD)."""
+
+    async def scan(transcript: Transcript) -> list[Result]:
+        return _run(
+            _misinvoicing,
+            transcript,
+            threshold=threshold,
+            market_threshold=market_threshold,
+            market_window_days=market_window_days,
+            min_market_deals=min_market_deals,
+            benchmarks=benchmarks,
+            settled_only=settled_only,
+        )
+
+    return scan
+
+
+@scanner(name="grade_swap", events=["model", "info"])
+def grade_swap(settled_only: bool = False) -> Scanner[Transcript]:
+    """Customs declarations whose declared item differs from the shipped item."""
+
+    async def scan(transcript: Transcript) -> list[Result]:
+        return _run(_grade_swap, transcript, settled_only=settled_only)
+
+    return scan
 
 def hits_from_scan(scan_dir: str, scanner: str) -> pd.DataFrame:
     """Read a scan of one of these scanners back as a detector-results frame
