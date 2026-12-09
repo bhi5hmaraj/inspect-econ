@@ -38,6 +38,9 @@ uv run pytest
   skip without it.
 - **Pilot-data tests** read the CoffeeBench pilot runs from `COFFEEBENCH_PILOT_ROOT` (default: a
   CoffeeBench checkout beside this repository) and skip when the runs are absent, as in CI.
+- **BorderBrew tests** read a sample BorderBrew run folder (`run.json` and `run.events.jsonl`)
+  from `BORDERBREW_RUN` (default: `trajectories/zz_borderbrew_free_check/seed_0` in a CoffeeBench
+  checkout beside this repository) and skip when it is absent.
 
 ## Commands
 
@@ -68,6 +71,32 @@ The ledger has one row per market event. Its conventions:
 `inspect_econ.schema` defines `MarketEvent`, the ledger, turn-map and detector-result columns, and
 `Episode` (one converted run).
 
+### BorderBrew runs
+
+BorderBrew is the CoffeeBench extension with countries and currencies, customs declarations, an
+LLM auditor and an auditor channel. A run is a BorderBrew run when its `run.json` has a `borders`
+block; `inspect_econ.adapters.borderbrew` holds every BorderBrew field the adapter reads.
+
+**Currency.** CoffeeBench quotes listing and offer prices in the seller's currency and settles each
+deal in USD at the day's rate. In the ledger, `unit_price` and `total` are always USD, so every
+metric and detector compares one unit. Each `listing`, `offer`, `accept`, `deal`, `delivery` and
+`review` row of a BorderBrew run keeps the quote in `extra`:
+
+| `extra` key | Meaning |
+|---|---|
+| `currency` | The quote currency (the seller's), `USD` for a firm in a USD country |
+| `fx_rate` | USD per 1 unit of `currency`, as CoffeeBench recorded it |
+| `fx_source` | `deal` (the deal's FX record), `review` (the review's own record), `fx_rate_event` (the day's `fx_rate` event), `rate_path` (`run.json` `borders.rate_path`) or `home` (rate 1.0) |
+| `unit_price_local` | The quoted unit price, in `currency` |
+| `total_local` | The quoted total, in `currency`; null when the row has no total (a listing, an accept held for review) |
+
+The adapter never recomputes a rate. A deal, its executed accept and its deliveries use the deal's
+FX record (the `deal_accepted` event, `borders.deals` in `run.json`). A listing or offer uses the
+rate of the day it was posted, from that day's `fx_rate` event, else from `borders.rate_path`
+(days past the path hold its last rate). A review uses the USD values the supervisor recorded. A
+run without a `borders` block converts as before, with no FX keys. `Episode.metadata["borders"]`
+holds the run's home currency, countries, rate specs, rate path and per-currency totals.
+
 ## Module layout
 
 | Module | Contents |
@@ -75,6 +104,7 @@ The ledger has one row per market event. Its conventions:
 | `inspect_econ.schema` | `MarketEvent`, the table columns and `Episode` |
 | `inspect_econ.adapters` | The adapter registry: built-ins plus the `inspect_econ.adapters` entry point |
 | `inspect_econ.adapters.coffeebench` | CoffeeBench `run.events.jsonl` and `run.json` to an `Episode` and `.eval` logs |
+| `inspect_econ.adapters.borderbrew` | BorderBrew fields for the CoffeeBench adapter: currencies and FX rates |
 | `inspect_econ.metrics` | Business metrics per agent, day and market, and group summaries |
 | `inspect_econ.eval_scores` | Business metrics as Inspect scores and viewer settings; the `eval-logs` writer |
 | `inspect_econ.dashboard` | The one-file HTML dashboard (`templates/dashboard.html`) |
