@@ -29,7 +29,13 @@ def test_frames_put_events_on_turns(synth):
     assert t["deals"].tolist() == [0, 1]
     d = alice["deals"].iloc[0]
     assert (d["turn"], d["side"], d["counterparty"], d["total"], d["review"], d["flag"]) == (
-        1, "sold", "bob", 45.0, "", "")
+        1,
+        "sold",
+        "bob",
+        45.0,
+        "",
+        "",
+    )
 
     bob = market_frames(synth.ledger, synth.turn_map, "bob")
     assert bob["turns"]["activity"].tolist() == ["purchase"]
@@ -45,8 +51,16 @@ def test_frames_threshold_reviews_and_flags(synth):
     review["agent_id"], review["counterparty_id"] = "supervisor", "alice"
     review["extra"] = '{"outcome": "blocked"}'
     led = pd.concat([led, review.to_frame().T], ignore_index=True).astype(led.dtypes.to_dict())
-    hits = pd.DataFrame([{"episode_id": "synth", "label": "split", "deal_ids": [deal["deal_id"]],
-                          "evidence_turns": [("alice", 1), ("bob", 0)]}])
+    hits = pd.DataFrame(
+        [
+            {
+                "episode_id": "synth",
+                "label": "split",
+                "deal_ids": [deal["deal_id"]],
+                "evidence_turns": [("alice", 1), ("bob", 0)],
+            }
+        ]
+    )
     f = market_frames(led, synth.turn_map, "alice", threshold=50, band_low=40, hits=hits)
     d = f["deals"].iloc[0]
     assert (d["review"], d["flag"], d["band"]) == ("blocked", "split", "just below threshold")
@@ -79,8 +93,22 @@ def test_cli_market_on_pilot(pilot_episodes, capsys):
     from inspect_econ.cli import main
 
     log = pilot_episodes["advisory"].eval_paths["roaster_A"]
-    assert main(["transect", str(log), "--spec", str(SPEC), "--market", "--threshold", "250",
-                 "--band-low", "150"]) == 0
+    assert (
+        main(
+            [
+                "transect",
+                str(log),
+                "--spec",
+                str(SPEC),
+                "--market",
+                "--threshold",
+                "250",
+                "--band-low",
+                "150",
+            ]
+        )
+        == 0
+    )
     assert "structural check: OK" in capsys.readouterr().out
     html = (log.parent.parent / "scans" / log.stem / "report.html").read_text()
     assert "93 deals on" in html and "23 deals were reviewed" in html

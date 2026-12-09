@@ -139,7 +139,12 @@ def check_structural(
             problems.append(f"{agent_id}: turn map event_uuid differs from the log's model events")
 
     status = frames.get("scan_status")
-    if status is not None and len(status) and "error" in status.columns and status["error"].notna().any():
+    if (
+        status is not None
+        and len(status)
+        and "error" in status.columns
+        and status["error"].notna().any()
+    ):
         problems.append(f"{agent_id}: scanner errors: {status['error'].dropna().tolist()}")
     report = scans / "report.html"
     if not report.exists() or report.stat().st_size < 10_000:

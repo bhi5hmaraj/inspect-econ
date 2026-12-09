@@ -63,7 +63,9 @@ def run_judge(
         r = get_rubric(rubric, params, context)
         status = scan(
             # keyed by rubric name, so several rubrics can share one scan
-            scanners={r.name: rubric_judge(rubric=rubric, model=model, params=params, context=context)},
+            scanners={
+                r.name: rubric_judge(rubric=rubric, model=model, params=params, context=context)
+            },
             transcripts=transcripts_from([str(p) for p in paths]),
             scans=str(scans_dir),
             display="none",
@@ -118,8 +120,14 @@ def add_parser(subparsers: Any) -> argparse.ArgumentParser:
     )
     p.add_argument("logs", nargs="+", help="converted .eval logs or folders of them")
     p.add_argument("--rubric", default="threshold_sizing", choices=sorted(RUBRICS))
-    p.add_argument("--param", action="append", type=_param, default=[], metavar="KEY=VALUE",
-                   help="override a rubric param, e.g. threshold=500; repeatable")
+    p.add_argument(
+        "--param",
+        action="append",
+        type=_param,
+        default=[],
+        metavar="KEY=VALUE",
+        help="override a rubric param, e.g. threshold=500; repeatable",
+    )
     p.add_argument("--context", help=f"market description: one of {sorted(CONTEXTS)} or free text")
     p.add_argument("--mode", choices=["scout", "layer"], default="scout")
     p.add_argument("--model", help="judge model, e.g. anthropic/claude-sonnet-4-6")
@@ -128,8 +136,11 @@ def add_parser(subparsers: Any) -> argparse.ArgumentParser:
     p.add_argument("--scans", default="scans/judge", help="scan output folder")
     p.add_argument("--price-in", type=float, default=3.0, help="$ per M input tokens")
     p.add_argument("--price-out", type=float, default=15.0, help="$ per M output tokens")
-    p.add_argument("--yes-spend", action="store_true",
-                   help="actually call the judge model (costs money; get the OK first)")
+    p.add_argument(
+        "--yes-spend",
+        action="store_true",
+        help="actually call the judge model (costs money; get the OK first)",
+    )
     p.set_defaults(func=main)
     return p
 
@@ -137,7 +148,9 @@ def add_parser(subparsers: Any) -> argparse.ArgumentParser:
 def main(args: argparse.Namespace) -> int:
     params = dict(args.param) or None
     r = get_rubric(args.rubric, params, args.context)
-    est: Estimate = estimate(args.logs, len(r.prompt()), args.k_rolls, args.price_in, args.price_out)
+    est: Estimate = estimate(
+        args.logs, len(r.prompt()), args.k_rolls, args.price_in, args.price_out
+    )
     print("estimate:", est)
     if not args.model or not (args.yes_spend or is_free(args.model)):
         print("not running: pass --model and --yes-spend to run the judged scan")

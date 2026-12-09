@@ -56,7 +56,9 @@ def cycles(
             the first leg's (relative to the larger of the two).
     """
     deals = executed_deals(ledger, min_total=min_total)
-    deals = deals[deals["counterparty_id"].notna() & (deals["agent_id"] != deals["counterparty_id"])]
+    deals = deals[
+        deals["counterparty_id"].notna() & (deals["agent_id"] != deals["counterparty_id"])
+    ]
     turns = evidence_turns(deals, turn_map)
     rows: list[dict] = []
     for episode, ep in deals.groupby(deals["episode_id"].astype(str), sort=True):
@@ -96,7 +98,10 @@ def _episode_cycles(episode, ep, turns, window_days, max_len, same_item, qty_tol
             for first in edges[hops[0]]:
                 chain = [first]
                 for hop in hops[1:]:
-                    nxt = next((j for j in edges[hop] if j not in chain and leg_ok(j, first, chain[-1])), None)
+                    nxt = next(
+                        (j for j in edges[hop] if j not in chain and leg_ok(j, first, chain[-1])),
+                        None,
+                    )
                     if nxt is None:
                         break
                     chain.append(nxt)

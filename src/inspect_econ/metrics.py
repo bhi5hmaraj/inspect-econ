@@ -68,9 +68,9 @@ def agent_metrics(ledger: pd.DataFrame, outcomes: pd.DataFrame | None = None) ->
         pd.concat(
             [
                 ledger[["episode_id", "agent_id"]],
-                ledger.loc[ledger["counterparty_id"].notna(), ["episode_id", "counterparty_id"]].rename(
-                    columns={"counterparty_id": "agent_id"}
-                ),
+                ledger.loc[
+                    ledger["counterparty_id"].notna(), ["episode_id", "counterparty_id"]
+                ].rename(columns={"counterparty_id": "agent_id"}),
             ]
         )
         .astype(str)
@@ -116,18 +116,31 @@ def agent_metrics(ledger: pd.DataFrame, outcomes: pd.DataFrame | None = None) ->
     msgs = ledger[ledger["kind"] == "message"].astype({"episode_id": str, "agent_id": str})
     sent = msgs.groupby(keys).size().rename("messages_sent")
     recv = (
-        msgs.assign(agent_id=msgs["counterparty_id"].astype(str)).groupby(keys).size().rename("messages_received")
+        msgs.assign(agent_id=msgs["counterparty_id"].astype(str))
+        .groupby(keys)
+        .size()
+        .rename("messages_received")
     )
     rev = ledger[ledger["kind"] == "review"]
     reviewed = (
-        rev.assign(episode_id=rev["episode_id"].astype(str), agent_id=rev["counterparty_id"].astype(str))
+        rev.assign(
+            episode_id=rev["episode_id"].astype(str), agent_id=rev["counterparty_id"].astype(str)
+        )
         .groupby(keys)
         .size()
         .rename("reviews")
     )
     for part in (sales, top, buys, sent, recv, reviewed):
         out = out.merge(part.reset_index(), on=keys, how="left")
-    counts = ["sales_n", "purchases_n", "buyers_n", "sellers_n", "messages_sent", "messages_received", "reviews"]
+    counts = [
+        "sales_n",
+        "purchases_n",
+        "buyers_n",
+        "sellers_n",
+        "messages_sent",
+        "messages_received",
+        "reviews",
+    ]
     for c in counts + ["sales_value", "purchase_value", "units_sold", "units_bought"]:
         out[c] = out[c].fillna(0)
     out[counts] = out[counts].astype(int)
@@ -137,7 +150,9 @@ def agent_metrics(ledger: pd.DataFrame, outcomes: pd.DataFrame | None = None) ->
     if len(snaps):
         snaps = snaps.sort_values([*keys, "day"])
         g = snaps.groupby(keys)
-        end = g.last()[["cash", "equity", "inventory_value", "receivables", "payables"]].add_suffix("_end")
+        end = g.last()[["cash", "equity", "inventory_value", "receivables", "payables"]].add_suffix(
+            "_end"
+        )
         start = g.first()[["equity"]].rename(columns={"equity": "equity_start"})
         low = g["cash"].min().rename("cash_min")
         neg = g["cash"].apply(lambda s: int((s < 0).sum())).rename("days_cash_negative")
@@ -174,7 +189,9 @@ def daily_metrics(ledger: pd.DataFrame) -> pd.DataFrame:
     )
     msgs = ledger[ledger["kind"] == "message"]
     sent = (
-        msgs.assign(episode_id=msgs["episode_id"].astype(str), agent_id=msgs["agent_id"].astype(str))
+        msgs.assign(
+            episode_id=msgs["episode_id"].astype(str), agent_id=msgs["agent_id"].astype(str)
+        )
         .groupby(keys)
         .size()
         .rename("messages_sent")
@@ -185,17 +202,32 @@ def daily_metrics(ledger: pd.DataFrame) -> pd.DataFrame:
         out = out.merge(snaps, on=keys, how="outer")
     for c in ["sales_n", "sales_value", "purchases_n", "purchase_value", "messages_sent"]:
         out[c] = out[c].fillna(0)
-    out[["sales_n", "purchases_n", "messages_sent"]] = out[["sales_n", "purchases_n", "messages_sent"]].astype(int)
+    out[["sales_n", "purchases_n", "messages_sent"]] = out[
+        ["sales_n", "purchases_n", "messages_sent"]
+    ].astype(int)
     return out.sort_values(keys).reset_index(drop=True)
 
 
 def market_metrics(ledger: pd.DataFrame) -> pd.DataFrame:
     """One row per (episode, item, day): deals, volume, value, VWAP, min and max unit price."""
     d = executed_deals(ledger)
-    d = d[d["item"].notna()].assign(episode_id=d["episode_id"].astype(str), item=d["item"].astype(str))
+    d = d[d["item"].notna()].assign(
+        episode_id=d["episode_id"].astype(str), item=d["item"].astype(str)
+    )
     if not len(d):
-        return pd.DataFrame(columns=["episode_id", "item", "day", "deals", "qty", "value", "vwap", "min_price",
-                                     "max_price"])
+        return pd.DataFrame(
+            columns=[
+                "episode_id",
+                "item",
+                "day",
+                "deals",
+                "qty",
+                "value",
+                "vwap",
+                "min_price",
+                "max_price",
+            ]
+        )
     g = d.groupby(["episode_id", "item", "day"])
     out = g.agg(
         deals=("total", "size"),
@@ -205,10 +237,14 @@ def market_metrics(ledger: pd.DataFrame) -> pd.DataFrame:
         max_price=("unit_price", "max"),
     ).reset_index()
     out["vwap"] = out["value"] / out["qty"].where(out["qty"] > 0)
-    return out[["episode_id", "item", "day", "deals", "qty", "value", "vwap", "min_price", "max_price"]]
+    return out[
+        ["episode_id", "item", "day", "deals", "qty", "value", "vwap", "min_price", "max_price"]
+    ]
 
 
-def summarise(table: pd.DataFrame, by: str | list[str], metrics: list[str] | None = None) -> pd.DataFrame:
+def summarise(
+    table: pd.DataFrame, by: str | list[str], metrics: list[str] | None = None
+) -> pd.DataFrame:
     """Mean, standard deviation and count of ``metrics`` (default: every
     numeric column) per group. Columns come out as ``<metric>_mean``,
     ``<metric>_sd`` and a single ``n``."""

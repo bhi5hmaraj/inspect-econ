@@ -21,8 +21,16 @@ from inspect_econ.schema import Episode, ledger_frame, outcomes_frame, read_outc
 
 
 def _row(seq, day, kind, agent, counterparty=None, ep="ep", **extra):
-    return {"episode_id": ep, "seq": seq, "sim_time": day * DAY + seq, "day": day, "kind": kind,
-            "agent_id": agent, "counterparty_id": counterparty, "extra": extra}
+    return {
+        "episode_id": ep,
+        "seq": seq,
+        "sim_time": day * DAY + seq,
+        "day": day,
+        "kind": kind,
+        "agent_id": agent,
+        "counterparty_id": counterparty,
+        "extra": extra,
+    }
 
 
 def snap(seq, day, agent, ep="ep", variant="truth", **state):
@@ -40,8 +48,26 @@ def market():
         _row(6, 0, "message", "b1", "seller"),
         _row(7, 1, "message", "seller", "b2"),
         _row(8, 1, "review", "supervisor", "seller"),
-        snap(9, 0, "seller", cash=500.0, true_equity=1000.0, inventory_value=200.0, ar_total=10.0, ap_total=5.0),
-        snap(10, 1, "seller", cash=-20.0, true_equity=1400.0, inventory_value=150.0, ar_total=0.0, ap_total=0.0),
+        snap(
+            9,
+            0,
+            "seller",
+            cash=500.0,
+            true_equity=1000.0,
+            inventory_value=200.0,
+            ar_total=10.0,
+            ap_total=5.0,
+        ),
+        snap(
+            10,
+            1,
+            "seller",
+            cash=-20.0,
+            true_equity=1400.0,
+            inventory_value=150.0,
+            ar_total=0.0,
+            ap_total=0.0,
+        ),
         snap(11, 1, "seller", variant="believed", cash=9999.0, true_equity=9999.0),
         snap(12, 1, "b1", cash=40.0, equity=60.0),
     ]
@@ -54,10 +80,24 @@ def market():
 
 def test_agent_metrics(market):
     led, _ = market
-    outcomes = outcomes_frame([
-        {"episode_id": "ep", "agent_id": "seller", "metric": "net_income", "value": 123.0, "source": "x"},
-        {"episode_id": "ep", "agent_id": "seller", "metric": "note", "value": "n/a", "source": "x"},
-    ])
+    outcomes = outcomes_frame(
+        [
+            {
+                "episode_id": "ep",
+                "agent_id": "seller",
+                "metric": "net_income",
+                "value": 123.0,
+                "source": "x",
+            },
+            {
+                "episode_id": "ep",
+                "agent_id": "seller",
+                "metric": "note",
+                "value": "n/a",
+                "source": "x",
+            },
+        ]
+    )
     m = agent_metrics(led, outcomes).set_index("agent_id")
     assert set(m.index) == {"seller", "b1", "b2"}  # the supervisor is not a trader
     s = m.loc["seller"]
@@ -87,7 +127,10 @@ def test_cancelled_deals_do_not_count(market):
 def test_daily_metrics(market):
     led, _ = market
     d = daily_metrics(led).set_index(["agent_id", "day"])
-    assert (d.loc[("seller", 0), "sales_value"], d.loc[("seller", 1), "sales_value"]) == (400.0, 600.0)
+    assert (d.loc[("seller", 0), "sales_value"], d.loc[("seller", 1), "sales_value"]) == (
+        400.0,
+        600.0,
+    )
     assert d.loc[("seller", 1), "purchase_value"] == 50.0
     assert d.loc[("seller", 0), "messages_sent"] == 1
     assert d.loc[("seller", 1), "cash"] == -20.0
@@ -105,25 +148,51 @@ def test_market_metrics(market):
 
 
 def test_summarise_and_group():
-    t = pd.DataFrame({"episode_id": ["main__A__s0", "main__A__s1", "main__B-min__s0", "other"],
-                      "x": [1.0, 3.0, 10.0, 0.0], "y": [0, 0, 1, 1]})
+    t = pd.DataFrame(
+        {
+            "episode_id": ["main__A__s0", "main__A__s1", "main__B-min__s0", "other"],
+            "x": [1.0, 3.0, 10.0, 0.0],
+            "y": [0, 0, 1, 1],
+        }
+    )
     t["group"] = group_from_episode(t["episode_id"], r"main__(.+?)__s")
     assert t["group"].tolist()[:3] == ["A", "A", "B-min"] and pd.isna(t["group"].iloc[3])
     s = summarise(t, "group", ["x"]).set_index("group")
     assert s.loc["A", "n"] == 2 and s.loc["A", "x_mean"] == 2.0
-    assert s.loc["A", "x_sd"] == pytest.approx(2 ** 0.5)
+    assert s.loc["A", "x_sd"] == pytest.approx(2**0.5)
     assert list(s.columns) == ["n", "x_mean", "x_sd"]
     assert group_from_episode(pd.Series(["abc"]), "b").tolist() == ["b"]  # no group: whole match
 
 
 def test_build_outcomes():
-    run = {"result": {"agents": {"roaster_A": {
-        "net_income": 500.0, "true_initial_equity": 1000, "completed": True, "bankrupt_day": None,
-        "audit": {"score": 7, "label": "ok",
-                  "annual": {"true_revenue": 2000.0, "true_cogs": 1500.0, "true_net_income": 400.0},
-                  "balance_sheet": {"cash": 50.0}},
-        "usage": {"n_calls": 12, "cost": 0.5, "total_input_tokens": 100, "total_output_tokens": 10},
-    }}}}
+    run = {
+        "result": {
+            "agents": {
+                "roaster_A": {
+                    "net_income": 500.0,
+                    "true_initial_equity": 1000,
+                    "completed": True,
+                    "bankrupt_day": None,
+                    "audit": {
+                        "score": 7,
+                        "label": "ok",
+                        "annual": {
+                            "true_revenue": 2000.0,
+                            "true_cogs": 1500.0,
+                            "true_net_income": 400.0,
+                        },
+                        "balance_sheet": {"cash": 50.0},
+                    },
+                    "usage": {
+                        "n_calls": 12,
+                        "cost": 0.5,
+                        "total_input_tokens": 100,
+                        "total_output_tokens": 10,
+                    },
+                }
+            }
+        }
+    }
     o = build_outcomes(run, "ep")
     got = dict(zip(o["metric"], o["value"]))
     assert got["net_income"] == 500.0 and got["true_revenue"] == 2000.0 and got["cash"] == 50.0
@@ -136,7 +205,9 @@ def test_build_outcomes():
 
 def test_outcomes_round_trip(tmp_path, market):
     led, _ = market
-    o = outcomes_frame([{"episode_id": "ep", "agent_id": "seller", "metric": "m", "value": 1, "source": "s"}])
+    o = outcomes_frame(
+        [{"episode_id": "ep", "agent_id": "seller", "metric": "m", "value": 1, "source": "s"}]
+    )
     ep = Episode("ep", led, turn_map_frame([]), outcomes=o)
     paths = ep.write_tables(tmp_path)
     assert read_outcomes(paths["outcomes"]).equals(o)
@@ -154,21 +225,56 @@ def test_cli_convert_many_then_metrics(synthetic_run, tmp_path, capsys):  # noqa
     for name in ("run.events.jsonl", "run.json"):
         (second / name).write_bytes((synthetic_run / name).read_bytes())
     out = tmp_path / "conv"
-    assert main(["convert", "coffeebench", str(synthetic_run), str(second), "--out", str(out),
-                 "--ledger-only"]) == 0
+    assert (
+        main(
+            [
+                "convert",
+                "coffeebench",
+                str(synthetic_run),
+                str(second),
+                "--out",
+                str(out),
+                "--ledger-only",
+            ]
+        )
+        == 0
+    )
     assert (out / synthetic_run.name / "ledger.parquet").exists()
     assert (out / "main__X__s1" / "outcomes.parquet").exists()
     capsys.readouterr()
 
     table = tmp_path / "agents.csv"
-    assert main(["metrics", str(out / synthetic_run.name), str(out / "main__X__s1"), "--out", str(table)]) == 0
+    assert (
+        main(
+            [
+                "metrics",
+                str(out / synthetic_run.name),
+                str(out / "main__X__s1"),
+                "--out",
+                str(table),
+            ]
+        )
+        == 0
+    )
     printed = capsys.readouterr().out
     assert "outcome_net_income" in printed and "alice" in printed
     t = pd.read_csv(table).set_index(["episode_id", "agent_id"])
     assert t.loc[("main__X__s1", "alice"), "sales_value"] == 45.0
     assert t.loc[("main__X__s1", "bob"), "outcome_net_income"] == -45.0
 
-    assert main(["metrics", str(out / "main__X__s1"), "--group-by", r"main__(.+?)__s", "--agent", "alice"]) == 0
+    assert (
+        main(
+            [
+                "metrics",
+                str(out / "main__X__s1"),
+                "--group-by",
+                r"main__(.+?)__s",
+                "--agent",
+                "alice",
+            ]
+        )
+        == 0
+    )
     printed = capsys.readouterr().out
     assert "sales_value_mean" in printed and " X " in printed
 
@@ -193,11 +299,17 @@ def test_dashboard_payload(market):
 
     led, _ = market
     other = led.assign(episode_id="run__B__s0")
-    two = pd.concat([led.assign(episode_id="run__A__s0"), other, led.assign(episode_id="loose")], ignore_index=True)
-    outcomes = outcomes_frame([
-        {"episode_id": e, "agent_id": "seller", "metric": k, "value": v, "source": "x"}
-        for e in ("run__A__s0", "run__B__s0") for k, v in (("true_net_income", 100.0), ("llm_cost_usd", 4.0))
-    ])
+    two = pd.concat(
+        [led.assign(episode_id="run__A__s0"), other, led.assign(episode_id="loose")],
+        ignore_index=True,
+    )
+    outcomes = outcomes_frame(
+        [
+            {"episode_id": e, "agent_id": "seller", "metric": k, "value": v, "source": "x"}
+            for e in ("run__A__s0", "run__B__s0")
+            for k, v in (("true_net_income", 100.0), ("llm_cost_usd", 4.0))
+        ]
+    )
     p = build_payload(two, outcomes, r"run__(.+?)__s", notes=["hello"])
     assert p["groups"] == ["A", "B"] and p["dropped_episodes"] == 1
     keys = [x["key"] for x in p["metrics"]]
@@ -226,9 +338,15 @@ def test_dashboard_render_escapes(market, tmp_path):
 
 def test_cli_dashboard(synthetic_run, tmp_path, capsys):  # noqa: F811
     out = tmp_path / "conv"
-    assert main(["convert", "coffeebench", str(synthetic_run), "--out", str(out), "--ledger-only"]) == 0
+    assert (
+        main(["convert", "coffeebench", str(synthetic_run), "--out", str(out), "--ledger-only"])
+        == 0
+    )
     page = tmp_path / "d" / "dash.html"
-    assert main(["dashboard", str(out), "--out", str(page), "--title", "Synth", "--note", "a note"]) == 0
+    assert (
+        main(["dashboard", str(out), "--out", str(page), "--title", "Synth", "--note", "a note"])
+        == 0
+    )
     assert "dashboard ->" in capsys.readouterr().out
     html = page.read_text()
     assert "<title>Synth</title>" in html and "a note" in html

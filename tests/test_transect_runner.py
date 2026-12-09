@@ -26,7 +26,9 @@ def test_default_scans_dir(tmp_path):
     log.parent.mkdir()
     log.touch()
     assert default_scans_dir(log) == tmp_path / "scans" / "coffeebench_roaster_A"
-    assert default_scans_dir(log, judged=True) == tmp_path / "scans" / "coffeebench_roaster_A_judged"
+    assert (
+        default_scans_dir(log, judged=True) == tmp_path / "scans" / "coffeebench_roaster_A_judged"
+    )
 
 
 def test_structural_pass_on_pilot(pilot_episodes):
@@ -54,12 +56,19 @@ def test_cli_fails_on_incomplete_scan(tmp_path, monkeypatch, capsys):
 
     from transect.scan_status import ScannerCoverage, ScanStatus
 
-    status = ScanStatus(outer_complete=False, scanners=[
-        ScannerCoverage(scanner="decision_phases", mounted=True, total_transcripts=1),
-    ])
+    status = ScanStatus(
+        outer_complete=False,
+        scanners=[
+            ScannerCoverage(scanner="decision_phases", mounted=True, total_transcripts=1),
+        ],
+    )
     fake = SimpleNamespace(report_paths=[tmp_path / "report.html"], scan_status=status)
-    monkeypatch.setattr("inspect_econ.transect_runner.run_transect", lambda *a, **k: (fake, tmp_path))
-    rc = main(["transect", str(tmp_path / "x.eval"), "--spec", str(SPEC), "--judge", "a/b", "--yes-spend"])
+    monkeypatch.setattr(
+        "inspect_econ.transect_runner.run_transect", lambda *a, **k: (fake, tmp_path)
+    )
+    rc = main(
+        ["transect", str(tmp_path / "x.eval"), "--spec", str(SPEC), "--judge", "a/b", "--yes-spend"]
+    )
     out = capsys.readouterr().out
     assert rc == 1
     assert "FAIL scanner decision_phases: 0 of 1 transcripts completed" in out

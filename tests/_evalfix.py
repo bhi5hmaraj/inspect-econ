@@ -40,11 +40,17 @@ def write_log(path, agent: str, items: list, thoughts: dict[int, str] | None = N
         when = t0 + timedelta(seconds=i)
         if isinstance(it, MarketEvent):
             events.append(
-                InfoEvent(source="inspect_econ", data={"market_event": it.model_dump(mode="json")}, timestamp=when)
+                InfoEvent(
+                    source="inspect_econ",
+                    data={"market_event": it.model_dump(mode="json")},
+                    timestamp=when,
+                )
             )
             continue
         text = (thoughts or {}).get(n, f"turn {n}: routine trading")
-        msg = ChatMessageAssistant(content=[ContentReasoning(reasoning=text)], model=MODEL, source="generate")
+        msg = ChatMessageAssistant(
+            content=[ContentReasoning(reasoning=text)], model=MODEL, source="generate"
+        )
         events.append(
             ModelEvent(
                 model=MODEL,

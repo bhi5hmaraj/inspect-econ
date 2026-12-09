@@ -56,8 +56,13 @@ def _market_layers(args: argparse.Namespace) -> list:
     agent = args.agent or single_sample_id(log)
     if agent is None:
         raise SystemExit("--market: the log has several samples; pass --agent")
-    layer = market_layer(read_ledger(ledger_path), read_turn_map(tm_path), str(agent),
-                         threshold=args.threshold, band_low=args.band_low)
+    layer = market_layer(
+        read_ledger(ledger_path),
+        read_turn_map(tm_path),
+        str(agent),
+        threshold=args.threshold,
+        band_low=args.band_low,
+    )
     return [layer]
 
 
@@ -95,16 +100,22 @@ def _transect(args: argparse.Namespace) -> int:
     if status is not None:
         for usage in status.model_usage:
             cost = f", ${usage.total_cost:.2f}" if usage.total_cost is not None else ""
-            print(f"judge usage: {usage.model}: {usage.input_tokens:,} input, "
-                  f"{usage.output_tokens:,} output tokens{cost}")
+            print(
+                f"judge usage: {usage.model}: {usage.input_tokens:,} input, "
+                f"{usage.output_tokens:,} output tokens{cost}"
+            )
         if status.has_failures:
             for scanner in status.scanners:
                 if scanner.has_failures:
-                    print(f"FAIL scanner {scanner.scanner}: {scanner.completed_transcripts} of "
-                          f"{scanner.total_transcripts} transcripts completed, {scanner.errors} errors")
+                    print(
+                        f"FAIL scanner {scanner.scanner}: {scanner.completed_transcripts} of "
+                        f"{scanner.total_transcripts} transcripts completed, {scanner.errors} errors"
+                    )
             for err in status.errors[:5]:
                 print(f"FAIL {err.scanner}: {err.message[:300]}")
-            print("scan incomplete: the report is missing what the failed scanners would have added")
+            print(
+                "scan incomplete: the report is missing what the failed scanners would have added"
+            )
             return 1
     if args.judge or not Path(args.logs).is_file():
         return 0
@@ -125,23 +136,29 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="inspect-econ", description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
 
-    p = sub.add_parser("convert", help="convert a benchmark run into a ledger, turn map and .eval logs")
+    p = sub.add_parser(
+        "convert", help="convert a benchmark run into a ledger, turn map and .eval logs"
+    )
     p.add_argument(
         "benchmark",
         help="adapter name: coffeebench, or one another package registers under the "
         "inspect_econ.adapters entry point",
     )
     p.add_argument(
-        "run_dir", nargs="+",
+        "run_dir",
+        nargs="+",
         help="the run folder (CoffeeBench: holds run.events.jsonl and run.json, plain or .gz, or a raw/ "
         "folder with them); several folders write one subfolder each under --out, named after the run",
     )
     p.add_argument(
-        "--out", required=True,
+        "--out",
+        required=True,
         help="writes ledger.parquet, turn_map.parquet, outcomes.parquet, episode.json, logs/<task>.eval",
     )
     p.add_argument("--episode-id", help="default: <run folder's parent>/<run folder>")
-    p.add_argument("--agent", action="append", help="only these LLM agents (repeatable; default: all)")
+    p.add_argument(
+        "--agent", action="append", help="only these LLM agents (repeatable; default: all)"
+    )
     p.add_argument(
         "--ledger-only",
         action="store_true",
@@ -154,24 +171,40 @@ def build_parser() -> argparse.ArgumentParser:
         help="run Transect on a converted .eval (structural, no model calls, unless --judge)",
     )
     p.add_argument("logs", help="an .eval file (or a folder of them)")
-    p.add_argument("--spec", required=True, help="Transect spec YAML (e.g. examples/coffeebench/spec.yaml)")
+    p.add_argument(
+        "--spec", required=True, help="Transect spec YAML (e.g. examples/coffeebench/spec.yaml)"
+    )
     p.add_argument("--sample", help="sample id (default: the only sample of a one-sample .eval)")
     p.add_argument("--scans-dir", help="default: <out>/scans/<log stem>[_judged]")
-    p.add_argument("--turn-map", help="turn_map.parquet for the structural check (default: <out>/turn_map.parquet)")
-    p.add_argument("--judge", action="append", help="judge model; repeat for a cohort. Omit for structural only")
+    p.add_argument(
+        "--turn-map",
+        help="turn_map.parquet for the structural check (default: <out>/turn_map.parquet)",
+    )
+    p.add_argument(
+        "--judge",
+        action="append",
+        help="judge model; repeat for a cohort. Omit for structural only",
+    )
     p.add_argument("--yes-spend", action="store_true", help="confirm a judged (paid) run")
     p.add_argument("--k-rolls", type=int, default=1)
     p.add_argument("--chunk", type=int, default=40, help="turns per segmentation call")
-    p.add_argument("--text-chars", type=int, default=40_000, help="digest cap on each turn's reasoning")
+    p.add_argument(
+        "--text-chars", type=int, default=40_000, help="digest cap on each turn's reasoning"
+    )
     p.add_argument("--no-verify", action="store_true", help="skip Transect's second-round verifier")
     p.add_argument("--title")
     p.add_argument(
-        "--market", action="store_true",
+        "--market",
+        action="store_true",
         help="add the market timeline layer (the agent's deals, reviews and structuring flags on its "
         "turn axis; free) from the convert folder's ledger and turn map",
     )
-    p.add_argument("--threshold", type=float, help="--market: the supervisor's review threshold on a deal")
-    p.add_argument("--band-low", type=float, help="--market: low edge of the just-below band (default 0.6x)")
+    p.add_argument(
+        "--threshold", type=float, help="--market: the supervisor's review threshold on a deal"
+    )
+    p.add_argument(
+        "--band-low", type=float, help="--market: low edge of the just-below band (default 0.6x)"
+    )
     p.add_argument("--ledger", help="--market: ledger.parquet (default: <out>/ledger.parquet)")
     p.add_argument("--agent", help="--market: the agent (default: the log's only sample)")
     p.set_defaults(func=_transect)

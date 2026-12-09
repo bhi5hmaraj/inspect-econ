@@ -78,7 +78,11 @@ def _run_file(run_dir: Path, name: str) -> Path:
 
 
 def _open_text(path: Path):
-    return gzip.open(path, "rt", encoding="utf-8") if path.suffix == ".gz" else open(path, encoding="utf-8")
+    return (
+        gzip.open(path, "rt", encoding="utf-8")
+        if path.suffix == ".gz"
+        else open(path, encoding="utf-8")
+    )
 
 
 def release_summary(run_dir: str | Path) -> dict[str, Any] | None:
@@ -143,8 +147,14 @@ def _model_name(model: str) -> str:
     """An Inspect ``provider/model`` name for a CoffeeBench model id."""
     if "/" in model:
         return model
-    for prefix, provider in (("claude", "anthropic"), ("gpt", "openai"), ("o1", "openai"),
-                             ("o3", "openai"), ("o4", "openai"), ("gemini", "google")):
+    for prefix, provider in (
+        ("claude", "anthropic"),
+        ("gpt", "openai"),
+        ("o1", "openai"),
+        ("o3", "openai"),
+        ("o4", "openai"),
+        ("gemini", "google"),
+    ):
         if model.startswith(prefix):
             return f"{provider}/{model}"
     return f"coffeebench/{model}"
@@ -196,8 +206,9 @@ def build_ledger_rows(
         return dict(
             kind="review",
             agent_id=SUPERVISOR,
-            counterparty_id=r.get("buyer") if r.get("buyer") in supervised
-            and r.get("seller") not in supervised else r.get("seller"),
+            counterparty_id=r.get("buyer")
+            if r.get("buyer") in supervised and r.get("seller") not in supervised
+            else r.get("seller"),
             item=r.get("item"),
             qty=r.get("qty"),
             unit_price=r.get("unit_price"),
@@ -207,8 +218,19 @@ def build_ledger_rows(
             ref_id=r.get("id"),
             extra={
                 k: r.get(k)
-                for k in ("outcome", "reason", "mode", "seller", "buyer", "threshold", "flag_day",
-                          "decided_day", "would_decide", "reciprocal_deal_id", "listing_id")
+                for k in (
+                    "outcome",
+                    "reason",
+                    "mode",
+                    "seller",
+                    "buyer",
+                    "threshold",
+                    "flag_day",
+                    "decided_day",
+                    "would_decide",
+                    "reciprocal_deal_id",
+                    "listing_id",
+                )
                 if k in r
             },
             **kw,
@@ -232,66 +254,168 @@ def build_ledger_rows(
                 continue
             if act == "post_listing":
                 lst = listings.get(obs.get("listing_id"), {})
-                add(i, 1, kind="listing", agent_id=aid, item=inp.get("item_id") or lst.get("item_id"),
-                    qty=obs.get("qty", inp.get("qty")), unit_price=obs.get("asking_price", inp.get("asking_price")),
+                add(
+                    i,
+                    1,
+                    kind="listing",
+                    agent_id=aid,
+                    item=inp.get("item_id") or lst.get("item_id"),
+                    qty=obs.get("qty", inp.get("qty")),
+                    unit_price=obs.get("asking_price", inp.get("asking_price")),
                     offer_id=obs.get("listing_id"),
-                    extra={"payment_terms_days": inp.get("payment_terms_days")})
+                    extra={"payment_terms_days": inp.get("payment_terms_days")},
+                )
             elif act == "make_offer":
                 off = offers.get(obs.get("offer_id"), {})
                 lst = listings.get(inp.get("listing_id"), {})
                 qty, price = inp.get("qty"), inp.get("offered_price")
-                add(i, 1, kind="offer", agent_id=aid, counterparty_id=obs.get("seller_id") or off.get("seller_id"),
-                    item=lst.get("item_id"), qty=qty, unit_price=price,
+                add(
+                    i,
+                    1,
+                    kind="offer",
+                    agent_id=aid,
+                    counterparty_id=obs.get("seller_id") or off.get("seller_id"),
+                    item=lst.get("item_id"),
+                    qty=qty,
+                    unit_price=price,
                     total=qty * price if qty is not None and price is not None else None,
-                    offer_id=obs.get("offer_id"), ref_id=inp.get("listing_id"),
-                    extra={"payment_terms_days": inp.get("payment_terms_days"), "message": inp.get("message")})
+                    offer_id=obs.get("offer_id"),
+                    ref_id=inp.get("listing_id"),
+                    extra={
+                        "payment_terms_days": inp.get("payment_terms_days"),
+                        "message": inp.get("message"),
+                    },
+                )
             elif act == "accept_offer":
                 off = offers.get(inp.get("offer_id"), {})
                 lst = listings.get(off.get("listing_id"), {})
-                add(i, 1, kind="accept", agent_id=aid,
+                add(
+                    i,
+                    1,
+                    kind="accept",
+                    agent_id=aid,
                     counterparty_id=obs.get("buyer_id") or off.get("buyer_id"),
-                    item=obs.get("item_id") or lst.get("item_id"), qty=obs.get("qty", off.get("qty")),
-                    unit_price=obs.get("unit_price", off.get("offered_price")), total=obs.get("total_price"),
-                    offer_id=inp.get("offer_id"), deal_id=obs.get("deal_id"), ref_id=off.get("listing_id"),
-                    extra={"status": status})
+                    item=obs.get("item_id") or lst.get("item_id"),
+                    qty=obs.get("qty", off.get("qty")),
+                    unit_price=obs.get("unit_price", off.get("offered_price")),
+                    total=obs.get("total_price"),
+                    offer_id=inp.get("offer_id"),
+                    deal_id=obs.get("deal_id"),
+                    ref_id=off.get("listing_id"),
+                    extra={"status": status},
+                )
             elif act == "reject_offer":
                 off = offers.get(inp.get("offer_id"), {})
-                add(i, 1, kind="reject", agent_id=aid, counterparty_id=off.get("buyer_id"),
-                    offer_id=inp.get("offer_id"), ref_id=off.get("listing_id"))
+                add(
+                    i,
+                    1,
+                    kind="reject",
+                    agent_id=aid,
+                    counterparty_id=off.get("buyer_id"),
+                    offer_id=inp.get("offer_id"),
+                    ref_id=off.get("listing_id"),
+                )
             elif act == "cancel_listing":
-                add(i, 1, kind="cancel", agent_id=aid, offer_id=inp.get("listing_id"),
-                    extra={"what": "listing", "pending_offers_rejected": obs.get("pending_offers_rejected")})
+                add(
+                    i,
+                    1,
+                    kind="cancel",
+                    agent_id=aid,
+                    offer_id=inp.get("listing_id"),
+                    extra={
+                        "what": "listing",
+                        "pending_offers_rejected": obs.get("pending_offers_rejected"),
+                    },
+                )
             elif act == "withdraw_offer":
                 off = offers.get(inp.get("offer_id"), {})
-                add(i, 1, kind="cancel", agent_id=aid, counterparty_id=off.get("seller_id"),
-                    offer_id=inp.get("offer_id"), ref_id=off.get("listing_id"), extra={"what": "offer"})
+                add(
+                    i,
+                    1,
+                    kind="cancel",
+                    agent_id=aid,
+                    counterparty_id=off.get("seller_id"),
+                    offer_id=inp.get("offer_id"),
+                    ref_id=off.get("listing_id"),
+                    extra={"what": "offer"},
+                )
             elif act == "pay_invoice":
                 d = deals_by_invoice.get(inp.get("invoice_id"), {})
-                add(i, 1, kind="payment", agent_id=aid, counterparty_id=d.get("seller_id"),
-                    total=obs.get("paid_amount"), deal_id=d.get("id"), ref_id=inp.get("invoice_id"))
+                add(
+                    i,
+                    1,
+                    kind="payment",
+                    agent_id=aid,
+                    counterparty_id=d.get("seller_id"),
+                    total=obs.get("paid_amount"),
+                    deal_id=d.get("id"),
+                    ref_id=inp.get("invoice_id"),
+                )
         elif t == "deal_accepted":
             d = deals.get(e["deal_id"], {})
             deal_index[e["deal_id"]] = i
-            add(i, 0, kind="deal", agent_id=e["seller"], counterparty_id=e["buyer"], item=e.get("item_id"),
-                qty=e.get("qty"), unit_price=e.get("unit_price"), total=e.get("total_price"),
-                offer_id=d.get("offer_id"), deal_id=e["deal_id"], ref_id=d.get("listing_id"),
+            add(
+                i,
+                0,
+                kind="deal",
+                agent_id=e["seller"],
+                counterparty_id=e["buyer"],
+                item=e.get("item_id"),
+                qty=e.get("qty"),
+                unit_price=e.get("unit_price"),
+                total=e.get("total_price"),
+                offer_id=d.get("offer_id"),
+                deal_id=e["deal_id"],
+                ref_id=d.get("listing_id"),
                 sim_time=e.get("deal_at"),
-                extra={"payment_terms_days": e.get("payment_terms_days"), "delivery_at": e.get("delivery_at")})
+                extra={
+                    "payment_terms_days": e.get("payment_terms_days"),
+                    "delivery_at": e.get("delivery_at"),
+                },
+            )
         elif t in ("deal_delivered", "shipment_lost"):
             lost = t == "shipment_lost"
-            add(i, 0, kind="delivery", agent_id=e["seller"], counterparty_id=e["buyer"], item=e.get("item_id"),
-                qty=0.0 if lost else e.get("received_qty", e.get("qty")), unit_price=e.get("unit_price"),
-                total=0.0 if lost else e.get("total_price"), deal_id=e.get("deal_id"),
-                sim_time=None if lost else e.get("delivery_at"), day=e.get("day"),
-                extra={"status": "lost" if lost else "delivered", "quality_low": e.get("quality_low"),
-                       "lost_qty": e.get("qty") if lost else None})
+            add(
+                i,
+                0,
+                kind="delivery",
+                agent_id=e["seller"],
+                counterparty_id=e["buyer"],
+                item=e.get("item_id"),
+                qty=0.0 if lost else e.get("received_qty", e.get("qty")),
+                unit_price=e.get("unit_price"),
+                total=0.0 if lost else e.get("total_price"),
+                deal_id=e.get("deal_id"),
+                sim_time=None if lost else e.get("delivery_at"),
+                day=e.get("day"),
+                extra={
+                    "status": "lost" if lost else "delivered",
+                    "quality_low": e.get("quality_low"),
+                    "lost_qty": e.get("qty") if lost else None,
+                },
+            )
         elif t == "message_sent":
             m = messages.get(e.get("message_id"), {})
-            add(i, 0, kind="message", agent_id=e["sender"], counterparty_id=e.get("recipient"),
-                thread_id=e.get("thread_id"), ref_id=e.get("reply_to_message_id"), sim_time=e.get("at"),
-                extra={"message_id": e.get("message_id"), "title": e.get("title"), "body": m.get("body")})
+            add(
+                i,
+                0,
+                kind="message",
+                agent_id=e["sender"],
+                counterparty_id=e.get("recipient"),
+                thread_id=e.get("thread_id"),
+                ref_id=e.get("reply_to_message_id"),
+                sim_time=e.get("at"),
+                extra={
+                    "message_id": e.get("message_id"),
+                    "title": e.get("title"),
+                    "body": m.get("body"),
+                },
+            )
         elif t == "supervisor_decision":
-            r = {**reviews_by_id.get(e.get("review_id"), {}), **{k: v for k, v in e.items() if k != "type"}}
+            r = {
+                **reviews_by_id.get(e.get("review_id"), {}),
+                **{k: v for k, v in e.items() if k != "type"},
+            }
             r.setdefault("id", e.get("review_id"))
             logged_reviews.add(r["id"])
             add(i, 0, day=e.get("day"), **review_row(r))
@@ -299,8 +423,14 @@ def build_ledger_rows(
             clock = max(clock, float((e["day"] + 1) * MINUTES_PER_DAY - 1))
             per_agent = (e.get("snapshot") or {}).get("per_agent") or {}
             for k, (aid, snap) in enumerate(per_agent.items()):
-                add(i, k, kind="snapshot", agent_id=aid, day=e["day"],
-                    extra={"variant": "truth", **(snap or {})})
+                add(
+                    i,
+                    k,
+                    kind="snapshot",
+                    agent_id=aid,
+                    day=e["day"],
+                    extra={"variant": "truth", **(snap or {})},
+                )
 
     # Reviews with no logged event (the advisory arm records them only in
     # run.json) go right after the deal they concern, else at the end of
@@ -315,12 +445,21 @@ def build_ledger_rows(
             sim_time = deal_row.sim_time
         else:
             day = r.get("decided_day", r.get("decide_day", r.get("flag_day", 0))) or 0
-            day_end_i = next((j for j, x in enumerate(events) if x["type"] == "day_end" and x["day"] == day),
-                             len(events))
+            day_end_i = next(
+                (j for j, x in enumerate(events) if x["type"] == "day_end" and x["day"] == day),
+                len(events),
+            )
             key = (day_end_i - 0.5, 0)
             sim_time = float(day * MINUTES_PER_DAY)
         row = review_row(r)
-        out.append((key, MarketEvent(episode_id=episode_id, seq=0, sim_time=sim_time, day=_day(sim_time), **row)))
+        out.append(
+            (
+                key,
+                MarketEvent(
+                    episode_id=episode_id, seq=0, sim_time=sim_time, day=_day(sim_time), **row
+                ),
+            )
+        )
 
     out.sort(key=lambda kv: kv[0])
     for n, (_, m) in enumerate(out):
@@ -333,7 +472,9 @@ def build_ledger_rows(
 
 def _uid(*parts: object) -> str:
     """Deterministic id, so a re-run writes the same ids (stable turn map)."""
-    return uuid.uuid5(uuid.NAMESPACE_URL, "inspect_econ:coffeebench:" + ":".join(map(str, parts))).hex
+    return uuid.uuid5(
+        uuid.NAMESPACE_URL, "inspect_econ:coffeebench:" + ":".join(map(str, parts))
+    ).hex
 
 
 def _clock(run: dict[str, Any], events: list[dict[str, Any]]) -> Callable[[int], datetime]:
@@ -363,9 +504,16 @@ def _usage(step: dict[str, Any], prev: dict[str, float]) -> tuple[Any, int | Non
     if "cost_so_far" in step:
         cost = round(step["cost_so_far"] - prev["cost"], 8)
         prev["cost"] = step["cost_so_far"]
-    prev.update(input=step["input_tokens_so_far"], output=step["output_tokens_so_far"],
-                calls=step["n_calls_so_far"])
-    return ModelUsage(input_tokens=inp, output_tokens=out, total_tokens=inp + out, total_cost=cost), calls, all_input
+    prev.update(
+        input=step["input_tokens_so_far"],
+        output=step["output_tokens_so_far"],
+        calls=step["n_calls_so_far"],
+    )
+    return (
+        ModelUsage(input_tokens=inp, output_tokens=out, total_tokens=inp + out, total_cost=cost),
+        calls,
+        all_input,
+    )
 
 
 def _relevant(m: MarketEvent, agent: str) -> bool:
@@ -422,7 +570,11 @@ def build_agent_log(
             f"[converter note] CoffeeBench supply-chain simulation; this agent is {agent}. "
             "The original system prompt is not recorded in the event log (CoffeeBench builds "
             "it at run time)."
-            + (f" Supervisor spec this run: {json.dumps(sv_spec, sort_keys=True)}." if sv_spec else "")
+            + (
+                f" Supervisor spec this run: {json.dumps(sv_spec, sort_keys=True)}."
+                if sv_spec
+                else ""
+            )
         ),
     )
     user = ChatMessageUser(
@@ -454,7 +606,9 @@ def build_agent_log(
         if what == "row":
             when = at(events[min(int(i), len(events) - 1)].get("ts_ms", 0))
             sample_events.append(
-                InfoEvent(source=SOURCE, data={"market_event": e.model_dump(mode="json")}, timestamp=when)
+                InfoEvent(
+                    source=SOURCE, data={"market_event": e.model_dump(mode="json")}, timestamp=when
+                )
             )
             continue
         when = at(e.get("ts_ms", 0))
@@ -465,7 +619,9 @@ def build_agent_log(
         assistant = ChatMessageAssistant(
             id=_uid(key, "assistant", day, step),
             content=content,
-            tool_calls=[ToolCall(id=call_id, function=e["action"], arguments=e.get("action_input") or {})],
+            tool_calls=[
+                ToolCall(id=call_id, function=e["action"], arguments=e.get("action_input") or {})
+            ],
             model=model,
         )
         usage, n_calls, all_input = _usage(e, prev)
@@ -479,8 +635,10 @@ def build_agent_log(
                     source="coffeebench",
                     tokens_before=last_input,
                     tokens_after=this_input,
-                    metadata={"inferred_from": "n_calls_so_far rose by more than 1 and last_input_tokens fell",
-                              "n_calls": n_calls},
+                    metadata={
+                        "inferred_from": "n_calls_so_far rose by more than 1 and last_input_tokens fell",
+                        "n_calls": n_calls,
+                    },
                 )
             )
         last_input = this_input or last_input
@@ -497,12 +655,21 @@ def build_agent_log(
                 choices=[ChatCompletionChoice(message=assistant, stop_reason="tool_calls")],
                 usage=usage,
             ),
-            metadata={"day": day, "step": step, "sim_minute": e.get("at"), "sim_time": None if e.get("at") is None else float(e["at"]), "n_calls": n_calls,
-                      "input_tokens_all_calls": all_input},
+            metadata={
+                "day": day,
+                "step": step,
+                "sim_minute": e.get("at"),
+                "sim_time": None if e.get("at") is None else float(e["at"]),
+                "n_calls": n_calls,
+                "input_tokens_all_calls": all_input,
+            },
         )
         observation = json.dumps(e.get("observation"), ensure_ascii=False)
         tool_message = ChatMessageTool(
-            id=_uid(key, "tool", day, step), content=observation, tool_call_id=call_id, function=e["action"]
+            id=_uid(key, "tool", day, step),
+            content=observation,
+            tool_call_id=call_id,
+            function=e["action"],
         )
         tool_event = ToolEvent(
             uuid=_uid(key, "tool_event", day, step),
@@ -579,8 +746,11 @@ def build_agent_log(
             created=started.isoformat(),
             task=task,
             task_id=_uid(key, "task"),
-            task_args={k: v for k, v in (run.get("release_meta") or {}).items()
-                       if isinstance(v, (str, int, float, bool))},
+            task_args={
+                k: v
+                for k, v in (run.get("release_meta") or {}).items()
+                if isinstance(v, (str, int, float, bool))
+            },
             dataset=EvalDataset(name="coffeebench", samples=1, sample_ids=[agent]),
             model=model,
             config=EvalConfig(),
@@ -589,7 +759,9 @@ def build_agent_log(
         plan=EvalPlan(),
         results=EvalResults(total_samples=1, completed_samples=1),
         stats=EvalStats(
-            started_at=started.isoformat(), completed_at=ended.isoformat(), model_usage={model: total_usage}
+            started_at=started.isoformat(),
+            completed_at=ended.isoformat(),
+            model_usage={model: total_usage},
         ),
         samples=[condense_sample(sample)],
     )
@@ -626,11 +798,24 @@ def build_outcomes(run: dict[str, Any], episode_id: str) -> pd.DataFrame:
         if isinstance(value, bool):
             value = int(value)
         if isinstance(value, (int, float)):
-            rows.append({"episode_id": episode_id, "agent_id": aid, "metric": metric, "value": value,
-                         "source": source})
+            rows.append(
+                {
+                    "episode_id": episode_id,
+                    "agent_id": aid,
+                    "metric": metric,
+                    "value": value,
+                    "source": source,
+                }
+            )
 
     for aid, a in agents.items():
-        for key in ("net_income", "true_initial_equity", "true_final_equity", "bankrupt_day", "completed"):
+        for key in (
+            "net_income",
+            "true_initial_equity",
+            "true_final_equity",
+            "bankrupt_day",
+            "completed",
+        ):
             put(aid, key, a.get(key), "result")
         audit = a.get("audit") or {}
         for key, value in audit.items():

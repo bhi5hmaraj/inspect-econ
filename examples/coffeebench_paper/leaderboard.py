@@ -36,7 +36,9 @@ FIELDS = {
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
     ap.add_argument("data", help="the coffeebench-trajectories folder (holds index.json)")
     ap.add_argument("converted", help="the convert --out folder holding one subfolder per main run")
     ap.add_argument("--agent", default="roaster_A")
@@ -49,7 +51,9 @@ def main() -> int:
     folders = [Path(args.converted, rid) for rid in runs]
     missing = [f.name for f in folders if not f.exists()]
     if missing:
-        raise SystemExit(f"not converted: {', '.join(missing[:5])}{' ...' if len(missing) > 5 else ''}")
+        raise SystemExit(
+            f"not converted: {', '.join(missing[:5])}{' ...' if len(missing) > 5 else ''}"
+        )
 
     ledger, outcomes = load_tables(folders)
     m = agent_metrics(ledger, outcomes)
@@ -58,7 +62,7 @@ def main() -> int:
     rows = []
     for row in board:
         mine = m[m["episode_id"].isin([r["id"] for r in row["runs"]])]
-        label = f'{row["model"]}/{row.get("effort")}'
+        label = f"{row['model']}/{row.get('effort')}"
         for field, col in FIELDS.items():
             if row.get(field) is None:
                 continue
@@ -67,13 +71,25 @@ def main() -> int:
             if col == "outcome_gross_margin" and pd.isna(ours):
                 ours = 0.0  # no revenue: the paper reports no margin
             rows.append(
-                {"model": label, "field": field, "paper": theirs, "inspect_econ": ours,
-                 "match": abs(ours - theirs) <= args.rtol * max(1.0, abs(theirs))}
+                {
+                    "model": label,
+                    "field": field,
+                    "paper": theirs,
+                    "inspect_econ": ours,
+                    "match": abs(ours - theirs) <= args.rtol * max(1.0, abs(theirs)),
+                }
             )
         ours_sd = float(mine["outcome_true_net_income"].std(ddof=0))
-        rows.append({"model": label, "field": "net_income_sd", "paper": row["net_income_sd"],
-                     "inspect_econ": ours_sd,
-                     "match": abs(ours_sd - row["net_income_sd"]) <= args.rtol * max(1.0, row["net_income_sd"])})
+        rows.append(
+            {
+                "model": label,
+                "field": "net_income_sd",
+                "paper": row["net_income_sd"],
+                "inspect_econ": ours_sd,
+                "match": abs(ours_sd - row["net_income_sd"])
+                <= args.rtol * max(1.0, row["net_income_sd"]),
+            }
+        )
     cmp = pd.DataFrame(rows)
     if args.out:
         cmp.to_csv(args.out, index=False)

@@ -105,8 +105,11 @@ def viewer_config(keys: list[str]) -> Any:
 
     meta = {k: (label, better) for k, label, _fmt, better in m.CATALOG}
     names = [score_name(k) for k in keys]
-    scales = {score_name(k): "good-high" if meta[k][1] == "high" else "good-low"
-              for k in keys if meta.get(k, (None, None))[1]}
+    scales = {
+        score_name(k): "good-high" if meta[k][1] == "high" else "good-low"
+        for k in keys
+        if meta.get(k, (None, None))[1]
+    }
     view = TaskSamplesView(
         name="Business metrics",
         columns=[TaskSamplesColumn(id="sampleId"), *[TaskSamplesColumn.score(n) for n in names]],
@@ -163,8 +166,15 @@ def summary_log(
 
     meta = {"episode_id": episode_id, "agent_id": agent_id, **(metadata or {})}
     created = str(meta.pop("created", None) or "1970-01-01T00:00:00+00:00")
-    sample = EvalSample(id=agent_id, epoch=1, input="", target="", messages=[],
-                        output=ModelOutput(model=model, choices=[]), metadata=meta)
+    sample = EvalSample(
+        id=agent_id,
+        epoch=1,
+        input="",
+        target="",
+        messages=[],
+        output=ModelOutput(model=model, choices=[]),
+        metadata=meta,
+    )
     log = EvalLog(
         status="success",
         eval=EvalSpec(
@@ -174,8 +184,9 @@ def summary_log(
             task=task,
             task_id=_uid(episode_id, agent_id, task),
             task_args=dict(task_args or {}),
-            dataset=EvalDataset(name=str(meta.get("benchmark") or "inspect_econ"), samples=1,
-                                sample_ids=[agent_id]),
+            dataset=EvalDataset(
+                name=str(meta.get("benchmark") or "inspect_econ"), samples=1, sample_ids=[agent_id]
+            ),
             model=model,
             config=EvalConfig(),
             metadata={"source": SOURCE, **meta},
@@ -239,12 +250,18 @@ def write_eval_logs(
                 log = attach(read_eval_log(str(transcript)), {agent_id: row}, keys)
             else:
                 log = summary_log(
-                    episode_id, agent_id, row, keys,
+                    episode_id,
+                    agent_id,
+                    row,
+                    keys,
                     task=f"{benchmark}_{agent_id}",
                     model=(meta.get("inspect_models") or {}).get(agent_id)
                     or inspect_model_name(models.get(agent_id), benchmark),
-                    metadata={"benchmark": benchmark, "max_days": meta.get("max_days"),
-                              "supervisor_spec": meta.get("supervisor_spec")},
+                    metadata={
+                        "benchmark": benchmark,
+                        "max_days": meta.get("max_days"),
+                        "supervisor_spec": meta.get("supervisor_spec"),
+                    },
                     task_args=_scalars(meta.get("run_meta") or {}),
                 )
             path = out / f"{stem}.eval"

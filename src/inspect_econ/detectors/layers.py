@@ -19,7 +19,16 @@ import pandas as pd
 
 from inspect_econ.detectors import cycles, price_screen, structuring
 
-TABLE_COLUMNS = ["label", "agent_id", "counterparty_id", "day", "score", "deal_ids", "evidence_turns", "detail"]
+TABLE_COLUMNS = [
+    "label",
+    "agent_id",
+    "counterparty_id",
+    "day",
+    "score",
+    "deal_ids",
+    "evidence_turns",
+    "detail",
+]
 
 TITLES = {
     "structuring": "Structuring: deals sized around a threshold",
@@ -51,7 +60,11 @@ def detector_layer(detector: str, hits: pd.DataFrame, name: str | None = None):
     params = ""
     if len(hits):
         detail = json.loads(hits["detail"].iloc[0])
-        keep = {k: v for k, v in detail.items() if k in ("threshold", "band_low", "window_days", "max_cv")}
+        keep = {
+            k: v
+            for k, v in detail.items()
+            if k in ("threshold", "band_low", "window_days", "max_cv")
+        }
         params = f" ({', '.join(f'{k}={v}' for k, v in keep.items())})" if keep else ""
     return Layer(
         name=name or f"econ_{detector}",

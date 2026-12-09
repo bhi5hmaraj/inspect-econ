@@ -9,9 +9,19 @@ from inspect_econ.schema import MarketEvent, ledger_frame
 
 def _deal(seq, minute, deal_id, total, buyer="B"):
     return MarketEvent(
-        episode_id="ep", seq=seq, sim_time=minute, sim_time_unit="minute", day=int(minute // 1440),
-        kind="deal", agent_id="A", counterparty_id=buyer, item="widget", qty=10, unit_price=total / 10,
-        total=total, deal_id=deal_id,
+        episode_id="ep",
+        seq=seq,
+        sim_time=minute,
+        sim_time_unit="minute",
+        day=int(minute // 1440),
+        kind="deal",
+        agent_id="A",
+        counterparty_id=buyer,
+        item="widget",
+        qty=10,
+        unit_price=total / 10,
+        total=total,
+        deal_id=deal_id,
     )
 
 
@@ -38,9 +48,24 @@ def test_scout_scanner_by_registry_name(tmp_path):
     scans = tmp_path / "scans"
     scout = Path(sys.executable).parent / "scout"
     subprocess.run(
-        [str(scout), "scan", "inspect_econ/structuring", "-T", log, "-S", "threshold=250",
-         "--scans", str(scans), "--display", "none", "--max-processes", "1"],
-        check=True, cwd=tmp_path, env={**__import__("os").environ, "INSPECT_CACHE_DIR": str(tmp_path / "c")},
+        [
+            str(scout),
+            "scan",
+            "inspect_econ/structuring",
+            "-T",
+            log,
+            "-S",
+            "threshold=250",
+            "--scans",
+            str(scans),
+            "--display",
+            "none",
+            "--max-processes",
+            "1",
+        ],
+        check=True,
+        cwd=tmp_path,
+        env={**__import__("os").environ, "INSPECT_CACHE_DIR": str(tmp_path / "c")},
     )
     hits = hits_from_scan(str(next(scans.glob("scan_id=*"))), "structuring")
     split = hits[hits["label"] == "split"]

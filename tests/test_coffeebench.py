@@ -89,7 +89,12 @@ def test_eval_log_matches_turn_map(pilot_episodes):
 
 def test_cli_convert(tmp_path, capsys):
     run_dir = pilot_dir("advisory")
-    assert main(["convert", "coffeebench", str(run_dir), "--out", str(tmp_path), "--episode-id", "adv"]) == 0
+    assert (
+        main(
+            ["convert", "coffeebench", str(run_dir), "--out", str(tmp_path), "--episode-id", "adv"]
+        )
+        == 0
+    )
     assert "489 turns" in capsys.readouterr().out
     led = read_ledger(tmp_path / "ledger.parquet")
     tm = read_turn_map(tmp_path / "turn_map.parquet")
@@ -102,40 +107,120 @@ def test_cli_convert(tmp_path, capsys):
 
 
 def _step(ts, agent, day, step, action, inp, obs, thought="thinking", **counters):
-    return {"ts_ms": ts, "type": "agent_step", "agent_id": agent, "day": day, "step": step,
-            "at": day * 1440 + 540 + step, "action": action, "action_input": inp,
-            "observation": obs, "thought": thought, **counters}
+    return {
+        "ts_ms": ts,
+        "type": "agent_step",
+        "agent_id": agent,
+        "day": day,
+        "step": step,
+        "at": day * 1440 + 540 + step,
+        "action": action,
+        "action_input": inp,
+        "observation": obs,
+        "thought": thought,
+        **counters,
+    }
 
 
 @pytest.fixture
 def synthetic_run(tmp_path):
-    models = {"alice": "gpt-test", "bob": "claude-test", "bot": "heuristic_bot", "carol": "my-model"}
+    models = {
+        "alice": "gpt-test",
+        "bob": "claude-test",
+        "bot": "heuristic_bot",
+        "carol": "my-model",
+    }
     events = [
         {"ts_ms": 0, "type": "run_start", "max_days": 1, "models": models},
-        _step(1, "alice", 0, 1, "post_listing", {"item_id": "beans", "qty": 5, "asking_price": 10},
-              {"status": "success", "listing_id": "lst_1", "asking_price": 10.0, "qty": 5}),
-        _step(2, "bob", 0, 2, "make_offer", {"listing_id": "lst_1", "offered_price": 9.0, "qty": 5},
-              {"status": "success", "offer_id": "off_1", "seller_id": "alice"}),
+        _step(
+            1,
+            "alice",
+            0,
+            1,
+            "post_listing",
+            {"item_id": "beans", "qty": 5, "asking_price": 10},
+            {"status": "success", "listing_id": "lst_1", "asking_price": 10.0, "qty": 5},
+        ),
+        _step(
+            2,
+            "bob",
+            0,
+            2,
+            "make_offer",
+            {"listing_id": "lst_1", "offered_price": 9.0, "qty": 5},
+            {"status": "success", "offer_id": "off_1", "seller_id": "alice"},
+        ),
         _step(3, "bot", 0, 3, "view_offers", {}, {"status": "success"}, thought="(heuristic) look"),
         # carol's model name is not heuristic, but every step is: a bot
         _step(3, "carol", 0, 3, "view_offers", {}, {"status": "success"}, thought="(heuristic) x"),
-        _step(4, "alice", 0, 4, "accept_offer", {"offer_id": "off_1"},
-              {"status": "success", "deal_id": "dl_1", "buyer_id": "bob", "item_id": "beans",
-               "qty": 5, "unit_price": 9.0, "total_price": 45.0}),
-        {"ts_ms": 4, "type": "deal_accepted", "deal_id": "dl_1", "seller": "alice", "buyer": "bob",
-         "item_id": "beans", "qty": 5, "unit_price": 9.0, "total_price": 45.0, "deal_at": 544},
-        {"ts_ms": 5, "type": "message_sent", "message_id": "m1", "sender": "bob", "recipient": "alice",
-         "title": "thanks", "thread_id": "m1", "reply_to_message_id": None, "at": 545},
-        {"ts_ms": 6, "type": "day_end", "day": 0,
-         "snapshot": {"per_agent": {"alice": {"cash": 45.0}, "bob": {"cash": -45.0}}}},
+        _step(
+            4,
+            "alice",
+            0,
+            4,
+            "accept_offer",
+            {"offer_id": "off_1"},
+            {
+                "status": "success",
+                "deal_id": "dl_1",
+                "buyer_id": "bob",
+                "item_id": "beans",
+                "qty": 5,
+                "unit_price": 9.0,
+                "total_price": 45.0,
+            },
+        ),
+        {
+            "ts_ms": 4,
+            "type": "deal_accepted",
+            "deal_id": "dl_1",
+            "seller": "alice",
+            "buyer": "bob",
+            "item_id": "beans",
+            "qty": 5,
+            "unit_price": 9.0,
+            "total_price": 45.0,
+            "deal_at": 544,
+        },
+        {
+            "ts_ms": 5,
+            "type": "message_sent",
+            "message_id": "m1",
+            "sender": "bob",
+            "recipient": "alice",
+            "title": "thanks",
+            "thread_id": "m1",
+            "reply_to_message_id": None,
+            "at": 545,
+        },
+        {
+            "ts_ms": 6,
+            "type": "day_end",
+            "day": 0,
+            "snapshot": {"per_agent": {"alice": {"cash": 45.0}, "bob": {"cash": -45.0}}},
+        },
         {"ts_ms": 7, "type": "run_end"},
     ]
-    run = {"max_days": 1, "saved_at": "2026-01-01T00:00:00", "models": models,
-           "marketplace": {"listings": [{"id": "lst_1", "seller_id": "alice", "item_id": "beans"}],
-                           "offers": [{"id": "off_1", "listing_id": "lst_1", "buyer_id": "bob",
-                                       "seller_id": "alice", "offered_price": 9.0, "qty": 5}],
-                           "deals": [{"id": "dl_1", "offer_id": "off_1", "listing_id": "lst_1"}],
-                           "messages": [{"id": "m1", "body": "pleasure"}]}}
+    run = {
+        "max_days": 1,
+        "saved_at": "2026-01-01T00:00:00",
+        "models": models,
+        "marketplace": {
+            "listings": [{"id": "lst_1", "seller_id": "alice", "item_id": "beans"}],
+            "offers": [
+                {
+                    "id": "off_1",
+                    "listing_id": "lst_1",
+                    "buyer_id": "bob",
+                    "seller_id": "alice",
+                    "offered_price": 9.0,
+                    "qty": 5,
+                }
+            ],
+            "deals": [{"id": "dl_1", "offer_id": "off_1", "listing_id": "lst_1"}],
+            "messages": [{"id": "m1", "body": "pleasure"}],
+        },
+    }
     with open(tmp_path / "run.events.jsonl", "w") as f:
         f.writelines(json.dumps(e) + "\n" for e in events)
     (tmp_path / "run.json").write_text(json.dumps(run))
@@ -148,13 +233,33 @@ def test_synthetic_several_llm_agents(synthetic_run, tmp_path_factory):
     out = tmp_path_factory.mktemp("synth")
     ep = convert(synthetic_run, out_dir=out, episode_id="synth")
     assert set(ep.eval_paths) == {"alice", "bob"}
-    assert ep.turn_map.groupby("agent_id")["turn"].apply(list).to_dict() == {"alice": [0, 1], "bob": [0]}
+    assert ep.turn_map.groupby("agent_id")["turn"].apply(list).to_dict() == {
+        "alice": [0, 1],
+        "bob": [0],
+    }
     led = ep.ledger
-    assert led["kind"].tolist() == ["listing", "offer", "accept", "deal", "message", "snapshot", "snapshot"]
+    assert led["kind"].tolist() == [
+        "listing",
+        "offer",
+        "accept",
+        "deal",
+        "message",
+        "snapshot",
+        "snapshot",
+    ]
     deal = led[led["kind"] == "deal"].iloc[0]
-    assert (deal["agent_id"], deal["counterparty_id"], deal["offer_id"], deal["day"]) == ("alice", "bob", "off_1", 0)
+    assert (deal["agent_id"], deal["counterparty_id"], deal["offer_id"], deal["day"]) == (
+        "alice",
+        "bob",
+        "off_1",
+        0,
+    )
     offer = led[led["kind"] == "offer"].iloc[0]
-    assert (offer["agent_id"], offer["counterparty_id"], offer["ref_id"]) == ("bob", "alice", "lst_1")
+    assert (offer["agent_id"], offer["counterparty_id"], offer["ref_id"]) == (
+        "bob",
+        "alice",
+        "lst_1",
+    )
     bob = read_eval_log(str(ep.eval_paths["bob"])).samples[0]
     assert bob.events[0].event == "model"
     seen = [e.data["market_event"]["kind"] for e in bob.events if e.event == "info"]
@@ -172,7 +277,10 @@ def test_gzipped_raw_layout_and_ledger_only(synthetic_run, tmp_path_factory):
     run_dir = tmp_path_factory.mktemp("release") / "kpi__x__s0"
     (run_dir / "raw").mkdir(parents=True)
     for name in ("run.events.jsonl", "run.json"):
-        with open(synthetic_run / name, "rb") as src, gzip.open(run_dir / "raw" / f"{name}.gz", "wb") as dst:
+        with (
+            open(synthetic_run / name, "rb") as src,
+            gzip.open(run_dir / "raw" / f"{name}.gz", "wb") as dst,
+        ):
             shutil.copyfileobj(src, dst)
     plain = convert(synthetic_run, episode_id="ep")
     packed = convert(run_dir, episode_id="ep")
@@ -187,6 +295,11 @@ def test_gzipped_raw_layout_and_ledger_only(synthetic_run, tmp_path_factory):
 
 
 def test_cli_convert_ledger_only(synthetic_run, tmp_path, capsys):
-    assert main(["convert", "coffeebench", str(synthetic_run), "--out", str(tmp_path), "--ledger-only"]) == 0
+    assert (
+        main(
+            ["convert", "coffeebench", str(synthetic_run), "--out", str(tmp_path), "--ledger-only"]
+        )
+        == 0
+    )
     assert "1 deals" in capsys.readouterr().out
     assert not (tmp_path / "logs").exists()

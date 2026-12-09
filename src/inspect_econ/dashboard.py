@@ -74,7 +74,12 @@ def build_payload(
     daily_out: dict[str, dict[str, dict[str, list]]] = {}
     cols = [c for c, _ in DAILY if c in daily]
     if len(daily) and cols:
-        mean = daily.groupby(["group", "agent_id", "day"])[cols].mean().reset_index().sort_values("day")
+        mean = (
+            daily.groupby(["group", "agent_id", "day"])[cols]
+            .mean()
+            .reset_index()
+            .sort_values("day")
+        )
         for (g, a), t in mean.groupby(["group", "agent_id"]):
             daily_out.setdefault(str(g), {})[str(a)] = {
                 "day": [int(d) for d in t["day"]],
@@ -87,11 +92,20 @@ def build_payload(
     items: list[str] = []
     if len(market):
         n_runs = market.groupby("group")["episode_id"].nunique()
-        s = market.groupby(["group", "item", "day"])[["value", "qty"]].sum().reset_index().sort_values("day")
+        s = (
+            market.groupby(["group", "item", "day"])[["value", "qty"]]
+            .sum()
+            .reset_index()
+            .sort_values("day")
+        )
         s["vwap"] = s["value"] / s["qty"].where(s["qty"] > 0)
         s["qty_per_run"] = s["qty"] / s["group"].map(n_runs)
         items = (
-            market.groupby("item")["value"].sum().sort_values(ascending=False).index.astype(str).tolist()
+            market.groupby("item")["value"]
+            .sum()
+            .sort_values(ascending=False)
+            .index.astype(str)
+            .tolist()
         )
         for (g, it), t in s.groupby(["group", "item"]):
             market_out.setdefault(str(g), {})[str(it)] = {
@@ -103,7 +117,9 @@ def build_payload(
     agent_ids = sorted(agents["agent_id"].astype(str).unique())
     if agent is None and agent_ids:
         by = "outcome_llm_calls" if "outcome_llm_calls" in agents else "sales_value"
-        agent = str(agents.groupby("agent_id")[by].mean().idxmax()) if by in agents else agent_ids[0]
+        agent = (
+            str(agents.groupby("agent_id")[by].mean().idxmax()) if by in agents else agent_ids[0]
+        )
     deals = m.executed_deals(led)
     return {
         "title": title,
@@ -114,7 +130,9 @@ def build_payload(
         "agents": agent_ids,
         "agent": agent,
         "highlight": highlight,
-        "metrics": [{"key": k, "label": meta[k][0], "fmt": meta[k][1], "better": meta[k][2]} for k in keys],
+        "metrics": [
+            {"key": k, "label": meta[k][0], "fmt": meta[k][1], "better": meta[k][2]} for k in keys
+        ],
         "run_columns": ["episode_id", "group", "agent_id", *keys],
         "runs": runs,
         "daily_series": [{"key": c, "label": label} for c, label in DAILY if c in cols],
@@ -132,14 +150,20 @@ def build_payload(
 
 def render(payload: dict[str, Any]) -> str:
     """The dashboard page, with ``payload`` inlined as JSON."""
-    template = resources.files("inspect_econ").joinpath("templates/dashboard.html").read_text(encoding="utf-8")
+    template = (
+        resources.files("inspect_econ")
+        .joinpath("templates/dashboard.html")
+        .read_text(encoding="utf-8")
+    )
     data = json.dumps(payload, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
     data = data.replace("</", "<\\/").replace("<!--", "<\\u0021--")
     title = re.sub(r"[<>&\"']", "", payload.get("title") or "Business metrics")
     return template.replace("__TITLE__", title).replace("/*__DATA__*/null", data)
 
 
-def write_dashboard(paths: list[str | Path], out: str | Path, group_pattern: str | None = None, **kw: Any) -> Path:
+def write_dashboard(
+    paths: list[str | Path], out: str | Path, group_pattern: str | None = None, **kw: Any
+) -> Path:
     """Read converted runs, build the payload and write the page to ``out``."""
     ledger, outcomes = m.load_tables(paths)
     page = render(build_payload(ledger, outcomes, group_pattern, **kw))

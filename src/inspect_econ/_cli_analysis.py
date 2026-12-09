@@ -56,8 +56,18 @@ def _detect(args: argparse.Namespace) -> int:
 
 
 DEFAULT_AGENT_COLUMNS = [
-    "sales_n", "sales_value", "purchase_value", "buyers_n", "top_buyer_share", "messages_sent", "reviews",
-    "cash_end", "equity_change", "outcome_true_revenue", "outcome_net_income", "outcome_gross_margin",
+    "sales_n",
+    "sales_value",
+    "purchase_value",
+    "buyers_n",
+    "top_buyer_share",
+    "messages_sent",
+    "reviews",
+    "cash_end",
+    "equity_change",
+    "outcome_true_revenue",
+    "outcome_net_income",
+    "outcome_gross_margin",
     "outcome_llm_cost_usd",
 ]
 
@@ -96,7 +106,9 @@ def _metrics(args: argparse.Namespace) -> int:
         show = table[keep + [c for c in cols if c in table]]
     elif args.table == "agents":
         show = table[["episode_id", "agent_id", *[c for c in DEFAULT_AGENT_COLUMNS if c in table]]]
-    with pd.option_context("display.max_columns", None, "display.width", 200, "display.float_format", "{:,.2f}".format):
+    with pd.option_context(
+        "display.max_columns", None, "display.width", 200, "display.float_format", "{:,.2f}".format
+    ):
         print(show.to_string(index=False))
     if args.out:
         print(f"{len(table)} rows -> {args.out}")
@@ -107,8 +119,14 @@ def _dashboard(args: argparse.Namespace) -> int:
     from inspect_econ.dashboard import write_dashboard
 
     out = write_dashboard(
-        args.paths, args.out, args.group_by, title=args.title, agent=args.agent, highlight=args.highlight,
-        currency=args.currency, notes=args.note,
+        args.paths,
+        args.out,
+        args.group_by,
+        title=args.title,
+        agent=args.agent,
+        highlight=args.highlight,
+        currency=args.currency,
+        notes=args.note,
     )
     print(f"dashboard -> {out} ({out.stat().st_size / 1e6:.1f} MB)")
     return 0
@@ -146,9 +164,14 @@ def register(sub) -> None:
     )
     p.add_argument("paths", nargs="+", help="convert --out folders or ledger.parquet files")
     p.add_argument("--out", required=True, help="the .html file to write")
-    p.add_argument("--group-by", help="regex on episode ids; its first group names each episode's group "
-                   "(default: each episode is its own group)")
-    p.add_argument("--agent", help="the agent shown first (default: the one with the most LLM calls)")
+    p.add_argument(
+        "--group-by",
+        help="regex on episode ids; its first group names each episode's group "
+        "(default: each episode is its own group)",
+    )
+    p.add_argument(
+        "--agent", help="the agent shown first (default: the one with the most LLM calls)"
+    )
     p.add_argument("--highlight", help="the group highlighted first (default: the leader)")
     p.add_argument("--title", default="Business metrics", help="the page title")
     p.add_argument("--currency", default="$", help="symbol for money values")
@@ -164,7 +187,9 @@ def register(sub) -> None:
     p.add_argument("--table", choices=["agents", "daily", "market"], default="agents")
     p.add_argument("--agent", action="append", help="only these agents (repeatable)")
     p.add_argument("--item", action="append", help="market table: only these items (repeatable)")
-    p.add_argument("--columns", help="comma-separated columns to show (default: a short business summary)")
+    p.add_argument(
+        "--columns", help="comma-separated columns to show (default: a short business summary)"
+    )
     p.add_argument(
         "--group-by",
         help="regex on episode ids; its first group labels each episode, and the table is summarised "
@@ -178,7 +203,11 @@ def register(sub) -> None:
     p.add_argument("ledger", nargs="+", help="ledger.parquet, or a convert --out folder holding it")
     p.add_argument("--turn-map", help="default: turn_map.parquet next to the ledger")
     p.add_argument(
-        "-p", "--param", action="append", default=[], metavar="KEY=VALUE",
+        "-p",
+        "--param",
+        action="append",
+        default=[],
+        metavar="KEY=VALUE",
         help="detector parameter, e.g. -p threshold=250 -p band_low=150 or "
         "-p 'benchmarks={coffee: 20}' (repeatable)",
     )

@@ -14,10 +14,16 @@ from inspect_econ.cli import main
 from inspect_econ.eval_scores import score_name, viewer_config, write_eval_logs
 
 RESULT = {
-    "alice": {"net_income": 40.0, "usage": {"n_calls": 3, "cost": 0.5},
-              "audit": {"annual": {"true_revenue": 45.0, "true_cogs": 5.0, "true_net_income": 40.0}}},
-    "bob": {"net_income": -45.0, "usage": {"n_calls": 2, "cost": 0.25},
-            "audit": {"annual": {"true_revenue": 0.0, "true_cogs": 0.0, "true_net_income": -45.0}}},
+    "alice": {
+        "net_income": 40.0,
+        "usage": {"n_calls": 3, "cost": 0.5},
+        "audit": {"annual": {"true_revenue": 45.0, "true_cogs": 5.0, "true_net_income": 40.0}},
+    },
+    "bob": {
+        "net_income": -45.0,
+        "usage": {"n_calls": 2, "cost": 0.25},
+        "audit": {"annual": {"true_revenue": 0.0, "true_cogs": 0.0, "true_net_income": -45.0}},
+    },
 }
 
 
@@ -82,9 +88,14 @@ def test_viewer_config_names():
     cfg = viewer_config(["outcome_true_net_income", "days_cash_negative", "sales_n"])
     view = cfg.task_samples_view
     assert [c.id for c in view.columns][1:] == [
-        "score__true_net_income__true_net_income", "score__days_cash_negative__days_cash_negative",
-        "score__sales_n__sales_n"]
-    assert view.score_color_scales == {"true_net_income": "good-high", "days_cash_negative": "good-low"}
+        "score__true_net_income__true_net_income",
+        "score__days_cash_negative__days_cash_negative",
+        "score__sales_n__sales_n",
+    ]
+    assert view.score_color_scales == {
+        "true_net_income": "good-high",
+        "days_cash_negative": "good-low",
+    }
     assert view.sort[0].dir == "desc"
     assert score_name("outcome_llm_calls") == "llm_calls"
 
@@ -93,10 +104,19 @@ def test_release_summary_models(scored_run, tmp_path):
     """The released dataset hides model ids in run.json; summary.json has them."""
     run_dir = tmp_path / "main__X__s0"
     shutil.copytree(scored_run, run_dir / "raw")
-    (run_dir / "summary.json").write_text(json.dumps({
-        "models": {"alice": "anthropic/claude-x", "bob": "openai/gpt-y", "bot": "heuristic_bot",
-                   "carol": "my-model"},
-        "meta": {"model": "X", "effort": "max", "seed": 0, "focal": "alice"}}))
+    (run_dir / "summary.json").write_text(
+        json.dumps(
+            {
+                "models": {
+                    "alice": "anthropic/claude-x",
+                    "bob": "openai/gpt-y",
+                    "bot": "heuristic_bot",
+                    "carol": "my-model",
+                },
+                "meta": {"model": "X", "effort": "max", "seed": 0, "focal": "alice"},
+            }
+        )
+    )
     events, run = load_run(run_dir)
     assert run["models"]["alice"] == "anthropic/claude-x"
     assert next(e for e in events if e["type"] == "run_start")["models"]["bob"] == "openai/gpt-y"

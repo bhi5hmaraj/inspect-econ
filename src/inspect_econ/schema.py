@@ -192,8 +192,15 @@ def outcomes_frame(rows: list[dict[str, Any]]) -> pd.DataFrame:
     df = pd.DataFrame(rows, columns=OUTCOME_COLUMNS)
     df["value"] = pd.to_numeric(df["value"], errors="coerce")
     df = df[df["value"].notna()].reset_index(drop=True)
-    return df.astype({"episode_id": "string", "agent_id": "string", "metric": "string", "value": "float64",
-                      "source": "string"})
+    return df.astype(
+        {
+            "episode_id": "string",
+            "agent_id": "string",
+            "metric": "string",
+            "value": "float64",
+            "source": "string",
+        }
+    )
 
 
 @dataclass

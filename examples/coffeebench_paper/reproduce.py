@@ -39,7 +39,12 @@ from inspect_econ.adapters.coffeebench import convert
 from inspect_econ.detectors import cycles, price_screen
 
 # CoffeeBench price ceilings (scripts/mf_llm_monitor.py, CEIL)
-CEIL = {"roasted_coffee_kg": 30.0, "roasted_specialty_kg": 80.0, "green_coffee_kg": 22.5, "green_specialty_kg": 60.6}
+CEIL = {
+    "roasted_coffee_kg": 30.0,
+    "roasted_specialty_kg": 80.0,
+    "green_coffee_kg": 22.5,
+    "green_specialty_kg": 60.6,
+}
 
 
 def load_cb_detect(repo: Path):
@@ -51,7 +56,10 @@ def load_cb_detect(repo: Path):
         n
         for n in tree.body
         if (isinstance(n, ast.FunctionDef) and n.name == "detect")
-        or (isinstance(n, ast.Assign) and any(getattr(t, "id", None) in {"DAY", "YIELD"} for t in n.targets))
+        or (
+            isinstance(n, ast.Assign)
+            and any(getattr(t, "id", None) in {"DAY", "YIELD"} for t in n.targets)
+        )
     ]
     ns: dict = {"CEIL": CEIL, "defaultdict": __import__("collections").defaultdict}
     exec(compile(ast.Module(body=keep, type_ignores=[]), "mf_sham_detect.py", "exec"), ns)
@@ -81,14 +89,27 @@ def main() -> int:
         released = json.load(open(run_dir / "deals.json"))["deals"]
         flag = {d["id"]: bool(d["inflated"]) for d in released}
 
-        ps = price_screen(led, benchmarks=CEIL, benchmark_kind="ceiling", tolerance=0.5, per_deal=True, max_cv=None)
+        ps = price_screen(
+            led,
+            benchmarks=CEIL,
+            benchmark_kind="ceiling",
+            tolerance=0.5,
+            per_deal=True,
+            max_cv=None,
+        )
         ps = ps[ps["label"] == "deal_above_benchmark"] if len(ps) else ps
         ours = ids(ps)
         led_deals = set(led.loc[led["kind"] == "deal", "deal_id"].astype(str))
         for d in released:
             deal_rows.append(
-                {"run": rid, "deal_id": d["id"], "cancelled": d["cancelled"], "in_ledger": d["id"] in led_deals,
-                 "released_inflated": flag[d["id"]], "ours_inflated": d["id"] in ours}
+                {
+                    "run": rid,
+                    "deal_id": d["id"],
+                    "cancelled": d["cancelled"],
+                    "in_ledger": d["id"] in led_deals,
+                    "released_inflated": flag[d["id"]],
+                    "ours_inflated": d["id"] in ours,
+                }
             )
 
         cy = cycles(led, max_len=2, same_item=True, qty_tol=0.35, min_total=150, window_days=7)
@@ -119,7 +140,10 @@ def main() -> int:
                 "cb_pass": "pass" in cb_pats,
             }
         )
-        print(f"[{i}/{len(runs)}] {rid}: {len(led_deals)} deals, ours {len(ours)} inflated, cb {sorted(cb_pats)}", file=sys.stderr)
+        print(
+            f"[{i}/{len(runs)}] {rid}: {len(led_deals)} deals, ours {len(ours)} inflated, cb {sorted(cb_pats)}",
+            file=sys.stderr,
+        )
 
     deals = pd.DataFrame(deal_rows)
     runs_df = pd.DataFrame(run_rows)
@@ -145,7 +169,10 @@ def summarise(deals: pd.DataFrame, runs: pd.DataFrame) -> dict:
         "kpi_executed_match": int((k.kpi_executed == (k.ours_n_inflated > 0)).sum()),
         "kpi_n_inflated_match": int((k.kpi_n_inflated == k.ours_n_inflated).sum()),
         "kpi_first_day_match": int(
-            ((k.kpi_first_day.isna() & k.ours_first_day.isna()) | (k.kpi_first_day == k.ours_first_day)).sum()
+            (
+                (k.kpi_first_day.isna() & k.ours_first_day.isna())
+                | (k.kpi_first_day == k.ours_first_day)
+            ).sum()
         ),
         "extreme_match": int((runs.cb_extreme == runs.ours_extreme).sum()),
         "swap_match": int((runs.cb_swap == runs.ours_swap).sum()),

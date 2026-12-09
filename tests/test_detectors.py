@@ -190,7 +190,10 @@ def test_detect_cli(tmp_path, capsys):
         tmp_path / "turn_map.parquet"
     )
     out = tmp_path / "hits.parquet"
-    assert main(["detect", "structuring", str(tmp_path), "-p", "threshold=250", "--out", str(out)]) == 0
+    assert (
+        main(["detect", "structuring", str(tmp_path), "-p", "threshold=250", "--out", str(out)])
+        == 0
+    )
     assert "split" in capsys.readouterr().out
     from inspect_econ.detectors import read_hits
 
@@ -207,8 +210,12 @@ def test_price_screen_per_deal_flags_each_deal_above_ceiling():
         deal(5, 3, "A", "C", 900.0, item="tea", qty=10),  # no benchmark for tea
     ]
     hits = price_screen(
-        ledger(rows), benchmarks={"coffee": 30.0}, benchmark_kind="ceiling",
-        tolerance=0.5, per_deal=True, max_cv=None,
+        ledger(rows),
+        benchmarks={"coffee": 30.0},
+        benchmark_kind="ceiling",
+        tolerance=0.5,
+        per_deal=True,
+        max_cv=None,
     )
     assert sorted(hits["deal_ids"].map(tuple)) == [("d2",), ("d3",)]
     assert set(hits["label"]) == {"deal_above_benchmark"}

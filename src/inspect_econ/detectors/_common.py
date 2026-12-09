@@ -49,16 +49,16 @@ def to_days(df: pd.DataFrame) -> pd.Series:
     units = df["sim_time_unit"].astype("object").fillna("day")
     unknown = set(units) - set(UNITS_PER_DAY)
     if unknown:
-        raise ValueError(
-            f"unknown sim_time_unit {sorted(unknown)}; known: {sorted(UNITS_PER_DAY)}"
-        )
+        raise ValueError(f"unknown sim_time_unit {sorted(unknown)}; known: {sorted(UNITS_PER_DAY)}")
     t = df["sim_time"].astype(float) / units.map(UNITS_PER_DAY).astype(float)
     if "day" in df.columns:
         t = t.fillna(df["day"].astype("Float64").astype(float))
     return t
 
 
-def evidence_turns(deals: pd.DataFrame, turn_map: pd.DataFrame | None) -> dict[str, list[tuple[str, int]]]:
+def evidence_turns(
+    deals: pd.DataFrame, turn_map: pd.DataFrame | None
+) -> dict[str, list[tuple[str, int]]]:
     """For each deal (by ledger index), the turns that led to it: for each
     party (seller and buyer) that has a transcript in ``turn_map``, the last
     turn of that party at or before the deal's sim_time in the same episode.
@@ -75,7 +75,9 @@ def evidence_turns(deals: pd.DataFrame, turn_map: pd.DataFrame | None) -> dict[s
         left["who"] = left["who"].astype(str)
         left["episode_id"] = left["episode_id"].astype(str)
         left["sim_time"] = left["sim_time"].astype(float)
-        right = tm[["episode_id", "agent_id", "turn", "sim_time"]].rename(columns={"agent_id": "who"})
+        right = tm[["episode_id", "agent_id", "turn", "sim_time"]].rename(
+            columns={"agent_id": "who"}
+        )
         right = right.astype({"episode_id": str, "who": str})
         if not len(left) or not len(right):
             continue
@@ -105,7 +107,9 @@ def results_frame(rows: list[dict[str, Any]]) -> pd.DataFrame:
     return df
 
 
-def deal_turns(deal_ids: list[str], turns: dict[str, list[tuple[str, int]]]) -> list[tuple[str, int]]:
+def deal_turns(
+    deal_ids: list[str], turns: dict[str, list[tuple[str, int]]]
+) -> list[tuple[str, int]]:
     """The sorted, de-duplicated evidence turns of several deals."""
     seen = {t for d in deal_ids for t in turns.get(str(d), [])}
     return sorted(seen)

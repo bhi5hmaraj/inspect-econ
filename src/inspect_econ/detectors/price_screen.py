@@ -74,7 +74,11 @@ def price_screen(
     rows: list[dict] = []
     if per_deal and benchmarks:
         rows += _per_deal_hits(deals, turns, benchmarks, benchmark_kind, tolerance)
-    keys = [deals["episode_id"].astype(str), deals["agent_id"].astype(str), deals["item"].astype(str)]
+    keys = [
+        deals["episode_id"].astype(str),
+        deals["agent_id"].astype(str),
+        deals["item"].astype(str),
+    ]
     for (episode, seller, item), g in deals.groupby(keys, sort=True):
         if len(g) < min_deals:
             continue
