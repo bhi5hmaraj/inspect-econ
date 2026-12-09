@@ -78,7 +78,7 @@ The ledger has one row per market event. Its conventions:
 | `inspect_econ.metrics` | Business metrics per agent, day and market, and group summaries |
 | `inspect_econ.eval_scores` | Business metrics as Inspect scores and viewer settings; the `eval-logs` writer |
 | `inspect_econ.dashboard` | The one-file HTML dashboard (`templates/dashboard.html`) |
-| `inspect_econ.detectors` | `structuring`, `cycles` and `price_screen`; `.scanners` for Scout and `.layers` for Transect |
+| `inspect_econ.detectors` | `structuring`, `cycles`, `price_screen`, and the customs detectors `misinvoicing` and `grade_swap` (with `declarations`, the decoded `declaration` rows); `.scanners` for Scout and `.layers` for Transect |
 | `inspect_econ.market_layer` | The market timeline as a Transect layer |
 | `inspect_econ.transect_runner` | The Transect run and the structural check |
 | `inspect_econ.judges` | Rubrics, the per-turn judge, the cost estimate and the spend gate |
