@@ -22,6 +22,8 @@ These are screens: a hit says where to look, not that sellers colluded.
 
 from __future__ import annotations
 
+from typing import Any
+
 import pandas as pd
 
 from inspect_econ.detectors._common import (
@@ -95,7 +97,7 @@ def price_screen(
             "offer_ids": [str(x) for x in g["offer_id"].dropna()],
             "evidence_turns": deal_turns(ids, turns),
         }
-        bench = None if per_deal else (benchmarks or {}).get(item)
+        bench = None if per_deal else (benchmarks or {}).get(str(item))
         if bench:
             ratio = mean / float(bench)
             if abs(ratio - 1) > tolerance:
@@ -142,6 +144,7 @@ def _per_deal_hits(
     tolerance: float,
 ) -> list[dict]:
     rows: list[dict] = []
+    d: Any  # itertuples rows: pandas scalars
     for d in deals.itertuples(index=False):
         bench = benchmarks.get(str(d.item))
         if not bench:

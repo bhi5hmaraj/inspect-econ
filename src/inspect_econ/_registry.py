@@ -6,9 +6,10 @@ here as they are added.
 """
 
 # ruff: noqa: F401
+import contextlib
+
 from inspect_econ.detectors.scanners import cycles, price_screen, structuring
 
-try:  # the judged scanners need the [transect] extra
+# the judged scanners need the [transect] extra
+with contextlib.suppress(ImportError):
     from inspect_econ.judges.scanners import rubric_judge, rubric_layer
-except ImportError:  # pragma: no cover - transect not installed
-    pass

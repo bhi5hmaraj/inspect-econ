@@ -78,7 +78,7 @@ def main() -> int:
     args = ap.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
     cb_detect = load_cb_detect(args.coffeebench)
-    kpi = {c["id"]: c for c in json.load(open(args.data / "kpi.json"))["cases"]}
+    kpi = {c["id"]: c for c in json.loads((args.data / "kpi.json").read_text())["cases"]}
 
     deal_rows, run_rows = [], []
     runs = sorted(p for p in (args.data / "runs").iterdir() if p.is_dir())
@@ -86,7 +86,7 @@ def main() -> int:
         rid = run_dir.name
         ep = convert(run_dir, episode_id=rid, transcripts=False)
         led = ep.ledger
-        released = json.load(open(run_dir / "deals.json"))["deals"]
+        released = json.loads((run_dir / "deals.json").read_text())["deals"]
         flag = {d["id"]: bool(d["inflated"]) for d in released}
 
         ps = price_screen(
@@ -161,7 +161,7 @@ def summarise(deals: pd.DataFrame, runs: pd.DataFrame) -> dict:
     k = runs[runs["kpi_executed"].notna()]
     out = {
         "runs": len(runs),
-        "deals_released": int(len(deals)),
+        "deals_released": len(deals),
         "deals_missing_from_ledger": int((~deals.in_ledger).sum()),
         "deal_level_inflated (non-cancelled)": {"tp": tp, "fp": fp, "fn": fn},
         "cancelled_released_inflated": int((deals.cancelled & deals.released_inflated).sum()),

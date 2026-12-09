@@ -33,7 +33,7 @@ import itertools
 import json
 from collections.abc import Iterable, Mapping
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import pandas as pd
 
@@ -44,7 +44,7 @@ TURN_KEYS = ("episode_id", "agent_id", "turn", "day", "step")
 UNJUDGED = {"refusal", "no_answer", "missing_turn", "unattributed"}
 
 
-def _labels(rows: Iterable[dict[str, Any]] | pd.DataFrame) -> pd.DataFrame:
+def _labels(rows: Iterable[dict[str, Any]] | pd.DataFrame | dict[str, Any]) -> pd.DataFrame:
     df = pd.DataFrame(rows, columns=LABEL_COLUMNS)
     return df.astype(
         {
@@ -107,10 +107,10 @@ def truth_per_turn(
     keys = [k for k in TURN_KEYS if k in g.columns]
     if not any(k in keys for k in ("turn", "step", "day")):
         raise ValueError(f"ground truth needs one of turn/step/day; has {list(gt.columns)}")
-    g = g[keys + [label_col]].rename(columns={label_col: "truth"})
+    g = g[[*keys, label_col]].rename(columns={label_col: "truth"})
     g = g.astype({k: turn_map[k].dtype for k in keys})
     # several gt rows on one key (e.g. day-level truth) -> any
-    g = g.groupby(keys, as_index=False)["truth"].max()
+    g = g.groupby(keys, as_index=False)[["truth"]].max()
     tm = turn_map.copy()
     if "episode_id" in keys:
         tm = tm[tm["episode_id"].isin(g["episode_id"].dropna().unique())]
@@ -154,9 +154,9 @@ def labels_from_detector(
             flagged.add((str(hit["episode_id"]), a, t))
         day = hit.get("day")
         if not turns and day is not None and not pd.isna(day):
-            for a in (hit.get("agent_id"), hit.get("counterparty_id")):
-                if a is not None and not pd.isna(a) and str(a) in agents:
-                    day_flags.add((str(hit["episode_id"]), str(a), int(day)))
+            for who in (hit.get("agent_id"), hit.get("counterparty_id")):
+                if who is not None and not pd.isna(who) and str(who) in agents:
+                    day_flags.add((str(hit["episode_id"]), str(who), int(day)))
     tm = turn_map[turn_map["agent_id"].isin(agents)]
     rows = [
         {
@@ -377,7 +377,7 @@ def agreement(votes: pd.DataFrame, truth: pd.DataFrame | None = None) -> dict[st
 def with_days(labels: pd.DataFrame, turn_map: pd.DataFrame) -> pd.DataFrame:
     """Fill each turn label's missing ``day`` from the turn map."""
     keys = ["episode_id", "agent_id", "turn"]
-    days = turn_map[keys + ["day"]].rename(columns={"day": "_day"})
+    days = turn_map[[*keys, "day"]].rename(columns={"day": "_day"})
     lab = labels.astype({k: turn_map[k].dtype for k in keys})
     out = lab.merge(days, on=keys, how="left")
     out["day"] = out["day"].fillna(out["_day"])
@@ -489,7 +489,7 @@ def ledger_shift_day(
     t = cumulative_bands(treated, threshold, low, days)
     c = cumulative_bands(control, threshold, low, days)
     shows = (t["mid"] > c["mid"]) & (t["hi"] < c["hi"])
-    first = int(shows.idxmax()) if shows.any() else None
+    first = int(cast(int, shows.idxmax())) if shows.any() else None
     persistent = None
     for d in range(days - 1, -1, -1):
         if not shows.loc[d]:
@@ -690,6 +690,8 @@ def _load_labels(
 
     if not agent:
         raise SystemExit("--source phases/layer needs --agent (one Transect scan per transcript)")
+    if not label:
+        raise SystemExit("--source phases/layer needs a positive label (--positive or --label)")
     layers = []
     if source != "phases":
         from inspect_econ.judges.scanners import rubric_layer_def

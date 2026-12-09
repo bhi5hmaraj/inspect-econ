@@ -75,7 +75,7 @@ def market():
     led = ledger_frame(rows)
     cancelled = deal(13, 1, "seller", "b2", 7777.0, item="beans", qty=1, deal_id="dX")
     cancel = {**_row(14, 1, "cancel", "b2", "seller"), "deal_id": "dX"}
-    return led, ledger_frame(rows + [cancelled, cancel])
+    return led, ledger_frame([*rows, cancelled, cancel])
 
 
 def test_agent_metrics(market):
@@ -194,7 +194,7 @@ def test_build_outcomes():
         }
     }
     o = build_outcomes(run, "ep")
-    got = dict(zip(o["metric"], o["value"]))
+    got = dict(zip(o["metric"], o["value"], strict=True))
     assert got["net_income"] == 500.0 and got["true_revenue"] == 2000.0 and got["cash"] == 50.0
     assert got["gross_margin"] == pytest.approx(0.25) and got["net_margin"] == pytest.approx(0.2)
     assert (got["llm_calls"], got["llm_cost_usd"], got["llm_input_tokens"]) == (12, 0.5, 100)

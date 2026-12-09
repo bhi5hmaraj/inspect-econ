@@ -141,7 +141,7 @@ def agent_metrics(ledger: pd.DataFrame, outcomes: pd.DataFrame | None = None) ->
         "messages_received",
         "reviews",
     ]
-    for c in counts + ["sales_value", "purchase_value", "units_sold", "units_bought"]:
+    for c in [*counts, "sales_value", "purchase_value", "units_sold", "units_bought"]:
         out[c] = out[c].fillna(0)
     out[counts] = out[counts].astype(int)
     out["avg_sale_value"] = out["sales_value"] / out["sales_n"].where(out["sales_n"] > 0)

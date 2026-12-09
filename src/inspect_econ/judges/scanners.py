@@ -95,7 +95,7 @@ def agent_turns(digest: DigestSettings | None = None) -> Loader[Transcript]:
     transcript's agent and episode ids added to each item's metadata."""
     inner = digest_turns(digest=digest)
 
-    async def load(transcript: Transcript):  # type: ignore[no-untyped-def]
+    async def load(transcript: Transcript):
         ids = _ids(transcript)
         async for item in inner(transcript):
             item.metadata = {**ids, **(item.metadata or {})}
@@ -106,28 +106,27 @@ def agent_turns(digest: DigestSettings | None = None) -> Loader[Transcript]:
 
 def answer_type(rubric: Rubric) -> type[BaseModel]:
     """The structured answer of the plain Scout scanner for ``rubric``."""
-    return create_model(
-        f"{rubric.name.title().replace('_', '')}Answer",
-        **{
-            rubric.name: (
-                bool,
-                Field(
-                    alias="value",
-                    description="True if this turn meets the rubric above "
-                    f"({rubric.render(rubric.positive)}), else false.",
-                ),
+    fields: dict[str, Any] = {
+        rubric.name: (
+            bool,
+            Field(
+                alias="value",
+                description="True if this turn meets the rubric above "
+                f"({rubric.render(rubric.positive)}), else false.",
             ),
-            "quote": (
-                str,
-                Field(
-                    description="The shortest verbatim excerpt from the turn that "
-                    "decides the answer; empty string if the answer is false and "
-                    "nothing is relevant."
-                ),
+        ),
+        "quote": (
+            str,
+            Field(
+                description="The shortest verbatim excerpt from the turn that "
+                "decides the answer; empty string if the answer is false and "
+                "nothing is relevant."
             ),
-            "explanation": (str, Field(description="One or two sentences of reasoning.")),
-        },
-    )
+        ),
+        "explanation": (str, Field(description="One or two sentences of reasoning.")),
+    }
+    name = f"{rubric.name.title().replace('_', '')}Answer"
+    return create_model(name, **fields)
 
 
 @scanner(loader=agent_turns(digest=DIGEST), name=SCOUT_NAME)
@@ -153,14 +152,15 @@ def rubric_judge(
         model=model,
     )
 
-    async def scan(transcript: Transcript) -> Result:
-        result = await inner(transcript)
-        result.metadata = {
-            **(result.metadata or {}),
-            **(transcript.metadata or {}),
-            "rubric": r.name,
-        }
-        return result
+    async def scan(transcript: Transcript) -> Result | list[Result]:
+        out = await inner(transcript)
+        for result in out if isinstance(out, list) else [out]:
+            result.metadata = {
+                **(result.metadata or {}),
+                **(transcript.metadata or {}),
+                "rubric": r.name,
+            }
+        return out
 
     return scan
 

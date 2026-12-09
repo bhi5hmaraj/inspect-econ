@@ -247,4 +247,5 @@ def read_turn_map(path: str | Path) -> pd.DataFrame:
 
 
 def read_outcomes(path: str | Path) -> pd.DataFrame:
-    return outcomes_frame(pd.read_parquet(path).to_dict("records"))
+    rows = pd.read_parquet(path).to_dict("records")
+    return outcomes_frame([{str(k): v for k, v in r.items()} for r in rows])

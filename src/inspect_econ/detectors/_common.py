@@ -135,7 +135,7 @@ def number_hits(df: pd.DataFrame) -> pd.DataFrame:
         n = df.groupby(["episode_id", "label"]).cumcount()
         df["hit_id"] = [
             f"{d}:{e}:{lab}:{i}"
-            for d, e, lab, i in zip(df["detector"], df["episode_id"], df["label"], n)
+            for d, e, lab, i in zip(df["detector"], df["episode_id"], df["label"], n, strict=True)
         ]
     return df
 

@@ -9,12 +9,20 @@ see :mod:`inspect_econ.detectors.scanners`) and as Transect layers
 (:mod:`inspect_econ.detectors.layers`).
 """
 
+from collections.abc import Callable
+
+import pandas as pd
+
 from inspect_econ.detectors._common import read_hits, write_hits
 from inspect_econ.detectors.cycles import cycles
 from inspect_econ.detectors.price_screen import price_screen
 from inspect_econ.detectors.structuring import band_counts, structuring
 
-DETECTORS = {"structuring": structuring, "cycles": cycles, "price_screen": price_screen}
+DETECTORS: dict[str, Callable[..., pd.DataFrame]] = {
+    "structuring": structuring,
+    "cycles": cycles,
+    "price_screen": price_screen,
+}
 
 __all__ = [
     "DETECTORS",

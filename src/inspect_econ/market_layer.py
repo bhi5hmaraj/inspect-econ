@@ -152,7 +152,7 @@ def market_frames(
     best = (
         mine.dropna(subset=["turn"])
         .groupby("turn")["activity"]
-        .agg(lambda s: min(s, key=_RANK.get))
+        .agg(lambda s: min(s, key=lambda a: _RANK[a]))
     )
     turns["activity"] = turns["turn"].map(best).fillna("none").astype(str)
 
@@ -207,7 +207,7 @@ def market_frames(
 
     # per-turn money and counts
     on = deal_frame.dropna(subset=["turn"])
-    by_side = on.groupby(["turn", "side"])["total"].sum().unstack(fill_value=0.0)
+    by_side = on.groupby(["turn", "side"])["total"].sum().unstack(fill_value=0)
     turns["sales_value"] = (
         turns["turn"].map(by_side.get("sold", pd.Series(dtype=float))).fillna(0.0)
     )

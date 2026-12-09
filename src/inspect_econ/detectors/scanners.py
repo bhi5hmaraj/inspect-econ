@@ -61,9 +61,10 @@ def transcript_tables(
         data = ev.data.get(INFO_KEY)
         if not isinstance(data, dict):
             continue
-        if isinstance(data.get("extra"), str):
-            data = {**data, "extra": json.loads(data["extra"] or "{}")}
-        me = MarketEvent(**data)
+        extra = data.get("extra")
+        if isinstance(extra, str):
+            data = {**data, "extra": json.loads(extra or "{}")}
+        me = MarketEvent.model_validate(data)
         events.append(me)
         if me.kind == "deal" and me.deal_id:
             where[me.deal_id] = (turns - 1, ev.uuid or "")

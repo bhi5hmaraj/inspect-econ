@@ -206,6 +206,7 @@ def test_cli_estimates_and_does_not_run(logs, tmp_path, capsys):
 
 
 def test_plain_scout_judge(logs, tmp_path):
+    pytest.importorskip("transect")
     from inspect_scout import scan_results_df
 
     n = N_TURNS * len(AGENTS)
@@ -233,6 +234,7 @@ def test_plain_scout_judge(logs, tmp_path):
 
 
 def test_transect_layer_scanner(logs, tmp_path):
+    pytest.importorskip("transect")
     from inspect_scout import scan, scan_results_df, transcripts_from
     from transect import turns_frame
 
@@ -266,6 +268,7 @@ def test_transect_layer_scanner(logs, tmp_path):
 
 
 def test_scanners_registered_for_scout_cli():
+    pytest.importorskip("transect")
     from inspect_ai._util.registry import registry_info
 
     import inspect_econ._registry  # noqa: F401  (the entry point module)

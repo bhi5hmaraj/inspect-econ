@@ -35,13 +35,16 @@ def _detect(args: argparse.Namespace) -> int:
 
     from inspect_econ.detectors import DETECTORS
     from inspect_econ.detectors._common import write_hits
+    from inspect_econ.schema import DETECTOR_COLUMNS
 
     params = _params(args.param)
     frames = []
     for path in args.ledger:
         ledger, tm = _tables(path, args.turn_map)
         frames.append(DETECTORS[args.detector](ledger, tm, **params))
-    hits = pd.concat(frames, ignore_index=True) if frames else frames
+    hits = (
+        pd.concat(frames, ignore_index=True) if frames else pd.DataFrame(columns=DETECTOR_COLUMNS)
+    )
     if args.out:
         Path(args.out).parent.mkdir(parents=True, exist_ok=True)
         write_hits(hits, args.out)

@@ -24,7 +24,7 @@ import json
 import math
 import uuid
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal, cast
 
 import pandas as pd
 
@@ -105,7 +105,7 @@ def viewer_config(keys: list[str]) -> Any:
 
     meta = {k: (label, better) for k, label, _fmt, better in m.CATALOG}
     names = [score_name(k) for k in keys]
-    scales = {
+    scales: dict[str, Literal["good-high", "good-low"]] = {
         score_name(k): "good-high" if meta[k][1] == "high" else "good-low"
         for k in keys
         if meta.get(k, (None, None))[1]
@@ -242,8 +242,8 @@ def write_eval_logs(
         meta = info.get("metadata") or {}
         benchmark = str(meta.get("benchmark") or "inspect_econ")
         models = meta.get("models") or {}
-        for (episode_id, agent_id), row in table.set_index(["episode_id", "agent_id"]).iterrows():
-            agent_id, episode_id = str(agent_id), str(episode_id)
+        for idx, row in table.set_index(["episode_id", "agent_id"]).iterrows():
+            episode_id, agent_id = (str(x) for x in cast(tuple[Any, Any], idx))
             stem = f"{episode_id}__{agent_id}".replace("/", "_")
             transcript = (info.get("eval_paths") or {}).get(agent_id)
             if transcript and Path(transcript).exists():

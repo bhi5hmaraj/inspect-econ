@@ -13,7 +13,7 @@ from inspect_econ.cli import main
 from inspect_econ.schema import ledger_frame, turn_map_frame
 
 GT_CSV = Path(__file__).resolve().parents[1] / "examples" / "coffeebench" / "ground_truth.csv"
-T, O = "threshold_sizing", "trading"
+T, OTHER = "threshold_sizing", "trading"
 
 
 def _turn_map(ep: str, n: int, agent: str = "a") -> pd.DataFrame:
@@ -211,8 +211,12 @@ def _results(phases, votes, agreement=None):
 def test_transect_phases_votes_and_kappa():
     tm = _turn_map("ep", 4)
     truth = score.truth_per_turn(tm, _gt(tm, "b", [0, 2]), T, {"b": "ep"})
-    votes = {"m#0": [T, O, T, O], "m#1": [T, O, O, O], "m#2": [T, O, T, O]}
-    lab, v = score.labels_from_transect(_results([T, O, T, None], votes), "ep", "a", T)
+    votes = {
+        "m#0": [T, OTHER, T, OTHER],
+        "m#1": [T, OTHER, OTHER, OTHER],
+        "m#2": [T, OTHER, T, OTHER],
+    }
+    lab, v = score.labels_from_transect(_results([T, OTHER, T, None], votes), "ep", "a", T)
     assert lab["judged"].tolist() == [True, True, True, False]
     ag = score.score(truth, lab, v, {"b": "ep"})["arms"]["b"]["agreement"]
     assert ag["members"] == 3

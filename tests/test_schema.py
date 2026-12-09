@@ -16,20 +16,20 @@ from inspect_econ.schema import (
 
 
 def _deal(seq, **kw):
-    base = dict(
-        episode_id="ep",
-        seq=seq,
-        sim_time=60.0 * seq,
-        day=0,
-        kind="deal",
-        agent_id="s",
-        counterparty_id="b",
-        item="beans",
-        qty=2,
-        unit_price=10.0,
-        total=20.0,
-        deal_id=f"d{seq}",
-    )
+    base = {
+        "episode_id": "ep",
+        "seq": seq,
+        "sim_time": 60.0 * seq,
+        "day": 0,
+        "kind": "deal",
+        "agent_id": "s",
+        "counterparty_id": "b",
+        "item": "beans",
+        "qty": 2,
+        "unit_price": 10.0,
+        "total": 20.0,
+        "deal_id": f"d{seq}",
+    }
     return MarketEvent(**{**base, **kw})
 
 

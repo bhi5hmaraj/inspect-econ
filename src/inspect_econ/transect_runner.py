@@ -126,7 +126,10 @@ def check_structural(
     timeline = frames["token_timeline"]
     main = timeline[timeline["turn"].notna()].sort_values("turn")
 
-    sample = read_eval_log(str(log_path)).samples[0]
+    samples = read_eval_log(str(log_path)).samples
+    if not samples:
+        raise ValueError(f"{log_path} has no samples")
+    sample = samples[0]
     agent_id = agent_id or str(sample.id)
     uuids = [e.uuid for e in sample.events if e.event == "model"]
     if len(main) != len(uuids):

@@ -134,6 +134,8 @@ def llm_agents(events: list[dict[str, Any]], run: dict[str, Any] | None = None) 
     for e in events:
         if e["type"] == "agent_step":
             aid = e.get("agent_id")
+            if aid is None:
+                continue
             is_h = (e.get("thought") or "").lstrip().startswith("(heuristic")
             heuristic_only[aid] = heuristic_only.get(aid, True) and is_h
     return [
