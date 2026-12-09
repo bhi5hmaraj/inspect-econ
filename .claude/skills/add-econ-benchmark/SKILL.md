@@ -200,5 +200,6 @@ model. `scores_by_model` wants `model`, `task_name`, `score_headline_value` and
   `extra`.
 - Keep adapters free of model calls. Judged analyses are separate and cost
   money; they need the user's yes before they run.
-- Update `README.md`: add the adapter to the Layout table and remove it from
-  the "Not supported yet" list.
+- Update `docs/reference.md`: add the adapter to the module layout table and
+  remove it from the "Not supported yet" list. Name the benchmark in the
+  README's intro.

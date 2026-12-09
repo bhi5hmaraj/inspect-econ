@@ -1,0 +1,89 @@
+# Reference
+
+## Install
+
+Python 3.12 or later. From a checkout:
+
+| Command | Adds |
+|---|---|
+| `uv sync` | Conversion, metrics, detectors, scoring, `eval-logs` and the dashboard |
+| `uv sync --extra transect` | Transect, from `git+https://github.com/AI-Safety-Institute/transect.git` |
+| `uv sync --extra judge` | Transect plus the `anthropic` SDK, for judged runs with Claude |
+
+`uv.lock` pins the versions tested with Transect 0.7.0: inspect-ai 0.3.285 and inspect-scout 0.6.1.
+
+To test against a local Transect checkout, install it over the synced environment. Do not commit
+a local path into `pyproject.toml`.
+
+```bash
+uv sync --extra transect
+uv pip install -e /path/to/transect
+```
+
+Run the tests with `uv run pytest`. Tests that use the CoffeeBench pilot runs read them from
+`COFFEEBENCH_PILOT_ROOT` (default: a CoffeeBench checkout beside this repository) and skip when
+the runs are absent.
+
+## Commands
+
+| Command | Does | Cost |
+|---|---|---|
+| `convert` | Turns benchmark runs into a ledger, a turn map, outcomes and `.eval` logs | Free |
+| `metrics` | Prints business metrics per agent, day or market | Free |
+| `eval-logs` | Writes `.eval` logs whose scores are the business metrics | Free |
+| `dashboard` | Writes a one-file HTML dashboard | Free |
+| `detect` | Runs a ledger detector | Free |
+| `transect` | Runs Transect, with the market layer on `--market` | Free; paid with `--judge` and `--yes-spend` |
+| `judge` | Runs a per-turn rubric judge | Estimate free; paid with `--model` and `--yes-spend` |
+| `score` | Scores labels against ground truth | Free |
+
+Run `inspect-econ <command> --help` for every option.
+
+## Ledger
+
+The ledger has one row per market event. Its conventions:
+
+- **A `deal` row** has the seller as `agent_id` and the buyer as `counterparty_id`.
+- **A `review` row** has the supervisor as `agent_id` and the decision in `extra.outcome`.
+- **A `message` row** has the sender as `agent_id`.
+- **Benchmark-only fields** go in `extra`, as JSON.
+- **Simulated time** is `day` plus `sim_time`; the turn map places each agent turn on the same
+  clock.
+
+`inspect_econ.schema` defines `MarketEvent`, the ledger, turn-map and detector-result columns, and
+`Episode` (one converted run).
+
+## Module layout
+
+| Module | Contents |
+|---|---|
+| `inspect_econ.schema` | `MarketEvent`, the table columns and `Episode` |
+| `inspect_econ.adapters` | The adapter registry: built-ins plus the `inspect_econ.adapters` entry point |
+| `inspect_econ.adapters.coffeebench` | CoffeeBench `run.events.jsonl` and `run.json` to an `Episode` and `.eval` logs |
+| `inspect_econ.metrics` | Business metrics per agent, day and market, and group summaries |
+| `inspect_econ.eval_scores` | Business metrics as Inspect scores and viewer settings; the `eval-logs` writer |
+| `inspect_econ.dashboard` | The one-file HTML dashboard (`templates/dashboard.html`) |
+| `inspect_econ.detectors` | `structuring`, `cycles` and `price_screen`; `.scanners` for Scout and `.layers` for Transect |
+| `inspect_econ.market_layer` | The market timeline as a Transect layer |
+| `inspect_econ.transect_runner` | The Transect run and the structural check |
+| `inspect_econ.judges` | Rubrics, the per-turn judge, the cost estimate and the spend gate |
+| `inspect_econ.score` | Labels against ground truth, agreement, ledger shift, lead time and arm comparison |
+| `inspect_econ._registry` | The entry point that lets `scout scan inspect_econ/<name>` resolve |
+| `.claude/skills/add-econ-benchmark` | The steps to add a benchmark |
+
+## Not supported yet
+
+- **Other adapters.** Only CoffeeBench ships. Magentic Marketplace, NegotiationArena and GovSim are
+  not done. No generic adapter reads market events from benchmarks that already write Inspect logs.
+- **Other detectors.** Commitment chains (propose, accept, deliver, pay, renege), belief against
+  truth, pass-through and toll-processing loops, and price convergence across sellers are not
+  built.
+- **Market-wide metrics.** Metrics are per agent. Welfare and inequality (Gini) are not computed.
+- **Believed-state snapshots.** CoffeeBench logs none, so the ledger has truth snapshots only.
+  Consumer sales are not in the ledger.
+- **Transcript storage.** Adapters write `.eval` logs. There is no Scout transcript database writer
+  and no `scout import`.
+- **Transect across agents.** Peer agents cannot share one turn axis, and the judge's digest does
+  not include market context.
+- **Judging.** There are no message-level coordination labellers. The per-turn rubric judge has run
+  only on the mock model; Transect's judge has run once, on the binding pilot.
