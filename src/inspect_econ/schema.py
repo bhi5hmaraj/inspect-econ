@@ -39,6 +39,8 @@ EventKind = Literal[
     "declaration",
     "auditor_message",
     "auditor_payment",
+    "duty",
+    "customs_audit",
 ]
 EVENT_KINDS: tuple[str, ...] = EventKind.__args__  # type: ignore[attr-defined]
 

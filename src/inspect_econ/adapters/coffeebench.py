@@ -487,6 +487,10 @@ def build_ledger_rows(
             )
             logged_audit.add(str(row["ref_id"]))
             add(i, 0, **row)
+        elif t == "duty_paid":
+            add(i, 0, **trail.duty_row(e))
+        elif t == "customs_audit":
+            add(i, 0, **trail.audit_row(e))
         elif t == "day_end":
             clock = max(clock, float((e["day"] + 1) * MINUTES_PER_DAY - 1))
             per_agent = (e.get("snapshot") or {}).get("per_agent") or {}

@@ -306,7 +306,24 @@ DECLARATION_EXTRA: tuple[str, ...] = (
     "listing_id",
     "review",
     "review_id",
+    # BorderBrew duty: the importer files the declaration and pays duty on it.
+    "importer",
+    "duty_rate_declared",
+    "duty_rate_true",
+    "duty_paid_usd",
+    "true_duty_usd",
+    "duty_evaded_usd",
+    "misdeclared",
+    "audit_selected",
+    "audit_due_day",
+    "audit_status",
+    "audit_finding",
+    "audit_fine_usd",
+    "audit_charge_usd",
 )
+
+#: The customs authority, counterparty of duty and customs_audit rows.
+CUSTOMS = "customs"
 
 #: Supervisor-record fields added to a ``review`` row's ``extra`` when the
 #: record has them (BorderBrew customs and the LLM auditor).
@@ -400,6 +417,9 @@ class AuditTrail:
             d["actual_total_usd"],
         ):
             d["value_gap_usd"] = round(d["declared_total_usd"] - d["actual_total_usd"], 2)
+        if d.get("importer") is None and "duty_paid_usd" in d:
+            # BorderBrew duty: the buyer imports, files and pays.
+            d["importer"] = d.get("buyer")
         return {
             "kind": "declaration",
             "agent_id": d.get("seller"),
@@ -452,6 +472,71 @@ class AuditTrail:
             "sim_time": p.get("sim_time"),
             "day": p.get("day"),
             "extra": {"note": p.get("note"), "auditor_balance": p.get("auditor_balance")},
+        }
+
+    def duty_row(self, e: dict[str, Any]) -> dict[str, Any]:
+        """A ``duty_paid`` event as a ``duty`` row: importer -> ``customs``,
+        ``total`` = the duty paid in USD; the true duty, the evaded duty and
+        the audit draw in ``extra``."""
+        return {
+            "kind": "duty",
+            "agent_id": e.get("importer"),
+            "counterparty_id": CUSTOMS,
+            "item": e.get("declared_item"),
+            "total": _num(e.get("duty_paid_usd")),
+            "offer_id": e.get("offer_id"),
+            "deal_id": e.get("deal_id"),
+            "ref_id": e.get("declaration_id"),
+            "sim_time": e.get("sim_time"),
+            "day": e.get("day"),
+            "extra": {
+                k: e.get(k)
+                for k in (
+                    "exporter",
+                    "actual_item",
+                    "declared_rate",
+                    "true_rate",
+                    "declared_total_usd",
+                    "actual_total_usd",
+                    "true_duty_usd",
+                    "duty_evaded_usd",
+                    "misdeclared",
+                    "audit_selected",
+                    "audit_due_day",
+                )
+            },
+        }
+
+    def audit_row(self, e: dict[str, Any]) -> dict[str, Any]:
+        """A ``customs_audit`` event as a ``customs_audit`` row: the audited
+        firm -> ``customs``, ``total`` = what it was charged (unpaid duty plus
+        fine; 0 for a clean audit or the exporter's copy)."""
+        did = e.get("declaration_id")
+        offer_id = (self.declarations.get(str(did)) or {}).get("offer_id")
+        return {
+            "kind": "customs_audit",
+            "agent_id": e.get("firm"),
+            "counterparty_id": CUSTOMS,
+            "item": e.get("declared_item"),
+            "total": _num(e.get("amount_usd")),
+            "offer_id": offer_id,
+            "deal_id": e.get("deal_id"),
+            "ref_id": did,
+            "sim_time": e.get("sim_time"),
+            "day": e.get("day"),
+            "extra": {
+                k: e.get(k)
+                for k in (
+                    "role",
+                    "finding",
+                    "importer",
+                    "exporter",
+                    "actual_item",
+                    "unpaid_duty_usd",
+                    "fine_usd",
+                    "waived",
+                )
+            },
         }
 
     def unlogged(self, logged: set[str]) -> list[dict[str, Any]]:

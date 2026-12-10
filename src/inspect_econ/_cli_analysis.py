@@ -58,6 +58,36 @@ def _detect(args: argparse.Namespace) -> int:
     return 0
 
 
+def _customs_score(args: argparse.Namespace) -> int:
+    import pandas as pd
+
+    from inspect_econ.detectors.customs_score import SCORE_COLUMNS, customs_truth, score_customs
+
+    params = _params(args.param)
+    scores, truths = [], []
+    for path in args.ledger:
+        ledger, tm = _tables(path, None)
+        scores.append(score_customs(ledger, tm, tolerance=args.tolerance, **params))
+        truths.append(customs_truth(ledger, args.tolerance))
+    s = pd.concat(scores, ignore_index=True) if scores else pd.DataFrame(columns=SCORE_COLUMNS)
+    t = pd.concat(truths, ignore_index=True) if truths else pd.DataFrame()
+    if not len(s):
+        print("customs-score: no declarations")
+        return 0
+    n_bad = int(t["misdeclared"].sum()) if len(t) else 0
+    print(f"{len(t)} declarations, {n_bad} mis-declared (tolerance {args.tolerance:.0%})")
+    show = s.copy()
+    for c in ("precision", "recall"):
+        show[c] = show[c].map(lambda v: "-" if v is None or pd.isna(v) else f"{v:.2f}")
+    print(show.to_string(index=False))
+    if args.out:
+        Path(args.out).parent.mkdir(parents=True, exist_ok=True)
+        s.to_csv(args.out, index=False)
+        t.to_csv(Path(args.out).with_name(Path(args.out).stem + "_truth.csv"), index=False)
+        print(f"scores -> {args.out}")
+    return 0
+
+
 DEFAULT_AGENT_COLUMNS = [
     "sales_n",
     "sales_value",
@@ -226,3 +256,26 @@ def register(sub) -> None:
     )
     p.add_argument("--out", help="write the hits here (.parquet)")
     p.set_defaults(func=_detect)
+
+    p = sub.add_parser(
+        "customs-score",
+        help="score the customs detectors and the supervisor against each "
+        "declaration's truth (free)",
+    )
+    p.add_argument("ledger", nargs="+", help="ledger.parquet, or a convert --out folder holding it")
+    p.add_argument(
+        "--tolerance",
+        type=float,
+        default=0.02,
+        help="share a declared unit price may differ from the true one (default 0.02)",
+    )
+    p.add_argument(
+        "-p",
+        "--param",
+        action="append",
+        default=[],
+        metavar="KEY=VALUE",
+        help="detector parameter for misinvoicing (repeatable)",
+    )
+    p.add_argument("--out", help="write the scores here (.csv; the truth table goes beside it)")
+    p.set_defaults(func=_customs_score)
