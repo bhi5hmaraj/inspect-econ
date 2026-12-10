@@ -76,6 +76,12 @@ message snapshot review`. The conventions that metrics and detectors rely on:
   `day` on every row.
 - Anything benchmark-specific goes in `extra`, never in new columns.
 
+Parse the benchmark's raw event types and tool names into `StrEnum`s and
+dispatch with an exhaustive `match` ending in `assert_never`
+(`adapters/coffeebench_events.py` and the loop in `adapters/coffeebench.py`
+show the pattern). An event the adapter skips gets its own `case` with a
+comment saying why, so a gap in the ledger is a visible decision.
+
 ### 3. Write the outcomes
 
 Put the benchmark's own scores in long format: rows of
@@ -139,6 +145,18 @@ Register the adapter:
   [project.entry-points."inspect_econ.adapters"]
   mybench = "mypackage.mybench_adapter"
   ```
+
+### 5b. Optional: the benchmark's rules and judge context
+
+Two optional module attributes keep benchmark knowledge in the adapter:
+
+- `MARKET_RULES`, a `TaskRules` (`src/inspect_econ/task_rules.py`): a
+  `RuleCheck` with the benchmark's `StrEnum` of rule-breaking routes and a
+  function that returns a `Breach` for a ledger row, plus `DealColumn`s for
+  task-specific deal columns. The market timeline draws them; with none it
+  draws the market alone.
+- `JUDGE_CONTEXT`, a short description of the market for the per-turn judge
+  (`inspect-econ judge --context <adapter name>`).
 
 ### 6. Test with a synthetic run
 

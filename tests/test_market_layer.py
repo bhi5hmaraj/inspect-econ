@@ -1,5 +1,6 @@
 """The market timeline Transect layer."""
 
+from enum import StrEnum
 from pathlib import Path
 
 import pandas as pd
@@ -7,7 +8,8 @@ import pytest
 from test_coffeebench import synthetic_run  # noqa: F401  (fixture)
 
 from inspect_econ.adapters.coffeebench import convert
-from inspect_econ.market_layer import market_frames
+from inspect_econ.market_layer import Activity, Colour, DealMark, market_frames
+from inspect_econ.task_rules import Breach, DealColumn, RuleCheck, TaskRules
 
 SPEC = Path(__file__).resolve().parent.parent / "examples" / "coffeebench" / "spec.yaml"
 
@@ -113,3 +115,58 @@ def test_cli_market_on_pilot(pilot_episodes, capsys):
     html = (log.parent.parent / "scans" / log.stem / "report.html").read_text()
     assert "93 deals on" in html and "23 deals were reviewed" in html
     assert "flags 29 deals" in html
+
+
+class _Rule(StrEnum):
+    BIG_SALE = "big sale"
+
+
+class _Other(StrEnum):
+    STRAY = "stray"
+
+
+def _big_sale(row: pd.Series, agent_id: str) -> Breach | None:
+    if row["kind"] == "deal" and str(row["agent_id"]) == agent_id and float(row["total"]) > 40:
+        return Breach(_Rule.BIG_SALE, f"sold for {float(row['total']):.2f}")
+    return None
+
+
+def _notes(ledger: pd.DataFrame) -> dict[str, str]:
+    return {str(d): "checked" for d in ledger.loc[ledger["kind"] == "deal", "deal_id"]}
+
+
+def test_task_rules_add_breaches_and_deal_columns(synth):
+    """A task's RuleCheck marks its rows rule-breaking and its DealColumns
+    join the deal table by deal id; without rules the layer adds neither."""
+    rules = TaskRules(
+        rule_check=RuleCheck(_Rule, _big_sale),
+        deal_columns=(DealColumn("note", "task: note", _notes),),
+    )
+    f = market_frames(synth.ledger, synth.turn_map, "alice", rules=rules)
+    b = f["breaches"]
+    assert b["route"].tolist() == ["big sale"] and b["turn"].tolist() == [1]
+    assert f["turns"]["activity"].tolist() == [Activity.OFFER, Activity.RULE_BREAKING]
+    assert f["deals"]["note"].tolist() == ["checked"]
+
+    bare = market_frames(synth.ledger, synth.turn_map, "alice")
+    assert bare["breaches"].empty and "note" not in bare["deals"]
+
+
+def test_rule_check_rejects_a_route_outside_its_enum(synth):
+    def stray(row: pd.Series, agent_id: str) -> Breach | None:
+        return Breach(_Other.STRAY, "") if row["kind"] == "deal" else None
+
+    with pytest.raises(TypeError, match="not one of _Rule"):
+        market_frames(
+            synth.ledger,
+            synth.turn_map,
+            "alice",
+            rules=TaskRules(rule_check=RuleCheck(_Rule, stray)),
+        )
+
+
+def test_every_activity_and_mark_has_a_colour():
+    assert all(isinstance(a.colour, Colour) and a.meaning for a in Activity)
+    assert all(isinstance(m.colour, Colour) for m in DealMark)
+    order = list(Activity)
+    assert (order[0], order[-1]) == (Activity.RULE_BREAKING, Activity.NONE)

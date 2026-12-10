@@ -8,7 +8,11 @@ It must fill ``Episode.ledger`` (``MarketEvent`` rows) and should fill
 ``Episode.outcomes`` (the benchmark's own end-of-run scores); with
 ``transcripts`` it also builds one Inspect ``EvalLog`` per LLM agent and the
 turn map. With ``out_dir`` it writes them through ``Episode.write_tables``
-plus an ``episode.json``. Everything downstream (metrics, detectors, the
+plus an ``episode.json`` (whose ``metadata.benchmark`` names the adapter).
+An adapter may also export ``MARKET_RULES``, a
+:class:`inspect_econ.task_rules.TaskRules`: the benchmark's rules and deal
+columns for the market timeline, and ``JUDGE_CONTEXT``, a description of
+the market for the per-turn judge (``inspect-econ judge --context <name>``). Everything downstream (metrics, detectors, the
 dashboard, ``eval-logs``, Transect) reads only those tables.
 
 Built-in adapters are listed in :data:`BUILTIN`. Another package adds one
@@ -26,6 +30,8 @@ from __future__ import annotations
 import importlib
 from importlib.metadata import entry_points
 from types import ModuleType
+
+from inspect_econ.task_rules import TaskRules
 
 #: name -> module path of the adapters that ship with inspect-econ.
 BUILTIN: dict[str, str] = {
@@ -52,3 +58,19 @@ def get_adapter(name: str) -> ModuleType:
     if not callable(getattr(module, "convert", None)):
         raise TypeError(f"adapter {name!r} ({module.__name__}) has no convert() function")
     return module
+
+
+def judge_context(name: str) -> str | None:
+    """The ``JUDGE_CONTEXT`` of the adapter called ``name``, or None when it has none."""
+    text = getattr(get_adapter(name), "JUDGE_CONTEXT", None)
+    if text is not None and not isinstance(text, str):
+        raise TypeError(f"adapter {name!r}: JUDGE_CONTEXT is {type(text).__name__}, not str")
+    return text
+
+
+def market_rules(name: str) -> TaskRules | None:
+    """The ``MARKET_RULES`` of the adapter called ``name``, or None when it has none."""
+    rules = getattr(get_adapter(name), "MARKET_RULES", None)
+    if rules is not None and not isinstance(rules, TaskRules):
+        raise TypeError(f"adapter {name!r}: MARKET_RULES is {type(rules).__name__}, not TaskRules")
+    return rules

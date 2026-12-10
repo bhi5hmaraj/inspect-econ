@@ -23,9 +23,6 @@ Needs the ``[transect]`` extra (for ``digest_turns``). Building a scanner
 calls no model; running one does, and costs money unless the model is
 ``mockllm/...``. Go through ``run_judge`` or ``inspect-econ judge`` for the
 free estimate and the ``--yes-spend`` gate.
-
-Ported and generalised from CoffeeBench ``analysis/transect/scout_scanner.py``
-(Apache-2.0).
 """
 
 from __future__ import annotations
@@ -143,7 +140,7 @@ def rubric_judge(
             ``circular_trade``) or a dict of ``Rubric`` fields.
         model: The judge model.
         params: Overrides of the rubric's params (e.g. ``{"threshold": 500}``).
-        context: A market description: a ``CONTEXTS`` key or free text.
+        context: A market description: an adapter name or free text.
     """
     r = get_rubric(rubric, params, context)
     inner = llm_scanner(

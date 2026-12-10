@@ -53,6 +53,15 @@ def _market_layers(args: argparse.Namespace) -> list:
     for path in (ledger_path, tm_path):
         if not path.exists():
             raise SystemExit(f"--market: {path} not found (pass --ledger / --turn-map)")
+    rules = None
+    episode = out / "episode.json"
+    if episode.exists():
+        import json
+
+        from inspect_econ.adapters import market_rules
+
+        benchmark = (json.loads(episode.read_text()).get("metadata") or {}).get("benchmark")
+        rules = market_rules(str(benchmark)) if benchmark else None
     agent = args.agent or single_sample_id(log)
     if agent is None:
         raise SystemExit("--market: the log has several samples; pass --agent")
@@ -63,8 +72,11 @@ def _market_layers(args: argparse.Namespace) -> list:
         threshold=args.threshold,
         band_low=args.band_low,
         transcript_link=(
-            inspect_view_link(args.inspect_view, log.name, str(agent)) if args.inspect_view else None
+            inspect_view_link(args.inspect_view, log.name, str(agent))
+            if args.inspect_view
+            else None
         ),
+        rules=rules,
     )
     return [layer]
 
@@ -136,6 +148,8 @@ def _transect(args: argparse.Namespace) -> int:
 
 
 def build_parser() -> argparse.ArgumentParser:
+    from inspect_econ.adapters import available
+
     parser = argparse.ArgumentParser(prog="inspect-econ", description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
 
@@ -144,14 +158,15 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p.add_argument(
         "benchmark",
-        help="adapter name: coffeebench, or one another package registers under the "
-        "inspect_econ.adapters entry point",
+        help="adapter name: one of "
+        + ", ".join(sorted(available()))
+        + " (another package can register one under the inspect_econ.adapters entry point)",
     )
     p.add_argument(
         "run_dir",
         nargs="+",
-        help="the run folder (CoffeeBench: holds run.events.jsonl and run.json, plain or .gz, or a raw/ "
-        "folder with them); several folders write one subfolder each under --out, named after the run",
+        help="the run folder, in the form the adapter reads; several folders write one subfolder "
+        "each under --out, named after the run",
     )
     p.add_argument(
         "--out",
@@ -174,9 +189,7 @@ def build_parser() -> argparse.ArgumentParser:
         help="run Transect on a converted .eval (structural, no model calls, unless --judge)",
     )
     p.add_argument("logs", help="an .eval file (or a folder of them)")
-    p.add_argument(
-        "--spec", required=True, help="Transect spec YAML (e.g. examples/coffeebench/spec.yaml)"
-    )
+    p.add_argument("--spec", required=True, help="Transect spec YAML")
     p.add_argument("--sample", help="sample id (default: the only sample of a one-sample .eval)")
     p.add_argument("--scans-dir", help="default: <out>/scans/<log stem>[_judged]")
     p.add_argument(

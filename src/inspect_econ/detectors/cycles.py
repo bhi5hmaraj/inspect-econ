@@ -7,15 +7,14 @@ within ``window_days`` of the first leg: a ``round_trip`` (reverse swap,
 X -> Y then Y -> X) for two traders, a ``cycle`` for three or more. The
 time-respecting cycle search follows Victor & Weintraud, "Detecting and
 Quantifying Wash Trading on Decentralized Cryptocurrency Exchanges" (WWW
-2021, arXiv:2102.07001); the same-item / quantity-tolerance options follow
-CoffeeBench's round-trip audit (``coffeebench/audit_metrics.py`` and
-``scripts/mf_sham_detect.py``, Apache-2.0).
+2021, arXiv:2102.07001), with options to require the same item on every leg
+and to allow a quantity tolerance.
 
 Each deal joins at most one hit (earliest first). The score is the value
 balance of the loop, ``min(leg total) / max(leg total)``: 1.0 means the
 money that went round came back in full. Leg totals are compared in USD: the
-ledger's ``total`` is USD for every adapter (CoffeeBench with BorderBrew
-converts each deal at its recorded rate and keeps the quoted value in
+ledger's ``total`` is USD for every adapter (an adapter for a multi-currency
+market converts each deal at its recorded rate and keeps the quoted value in
 ``extra``), so a leg quoted in EUR and a leg quoted in USD balance at their
 USD values. The hit's detail lists each leg's quote currency and local total
 when the ledger has them.

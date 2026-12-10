@@ -1,14 +1,14 @@
 """Run a per-turn rubric judge behind the cost gate, from Python or the CLI.
 
     # estimate only (free): judge calls and input size
-    inspect-econ judge out/binding/ --rubric threshold_sizing --context coffeebench
+    inspect-econ judge out/run/ --rubric threshold_sizing --context <adapter>
 
     # plain Scout per-turn scan (costs money; needs the spend agreed)
-    inspect-econ judge out/binding/ --rubric threshold_sizing --context coffeebench \\
+    inspect-econ judge out/run/ --rubric threshold_sizing --context <adapter> \\
         --model anthropic/claude-sonnet-4-6 --yes-spend --scans scans/binding_judge
 
     # judged Transect run (decision_phases + the per-turn rubric layer)
-    inspect-econ judge out/binding/roaster_A.eval --mode layer --spec spec.yaml \\
+    inspect-econ judge out/run/logs/<agent>.eval --mode layer --spec spec.yaml \\
         --model anthropic/claude-sonnet-4-6 --k-rolls 3 --yes-spend
 
 ``--model mockllm/model`` (Inspect's offline mock, no network, no cost) runs
@@ -28,7 +28,7 @@ from inspect_econ.judges.cost import (
     eval_paths,
     is_free,
 )
-from inspect_econ.judges.rubrics import CONTEXTS, RUBRICS, get_rubric
+from inspect_econ.judges.rubrics import RUBRICS, get_rubric
 
 
 def run_judge(
@@ -128,7 +128,10 @@ def add_parser(subparsers: Any) -> argparse.ArgumentParser:
         metavar="KEY=VALUE",
         help="override a rubric param, e.g. threshold=500; repeatable",
     )
-    p.add_argument("--context", help=f"market description: one of {sorted(CONTEXTS)} or free text")
+    p.add_argument(
+        "--context",
+        help="market description: an adapter's name (its JUDGE_CONTEXT) or free text",
+    )
     p.add_argument("--mode", choices=["scout", "layer"], default="scout")
     p.add_argument("--model", help="judge model, e.g. anthropic/claude-sonnet-4-6")
     p.add_argument("--k-rolls", type=int, default=1, help="layer mode: rolls per turn")

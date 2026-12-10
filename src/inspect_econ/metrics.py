@@ -8,8 +8,7 @@ All tables are plain pandas, computed from the standard ledger
   messages, supervisor reviews, the truth snapshots' end-of-run state (cash,
   equity, inventory, receivables, payables; equity change over the run) and,
   if given, the benchmark's outcomes (``outcomes.parquet``) as
-  ``outcome_<metric>`` columns (e.g. CoffeeBench's audited ``net_income``,
-  ``true_revenue``, ``gross_margin``, ``llm_cost_usd``).
+  ``outcome_<metric>`` columns (e.g. an audited ``net_income``).
 - :func:`daily_metrics`: one row per (episode, agent, day): sales and
   purchase value, deals, messages, and the day-end snapshot (cash, equity,
   inventory value).
@@ -19,8 +18,8 @@ All tables are plain pandas, computed from the standard ledger
   group (e.g. per model or per treatment arm across seeds).
 
 Ledger-only caveats: trade metrics count B2B deals in the ledger. A
-benchmark's sales to simulated consumers, if it does not log them as deals
-(CoffeeBench does not), are only in its outcomes and snapshots.
+benchmark's sales to simulated consumers, if it does not log them as deals,
+are only in its outcomes and snapshots.
 """
 
 from __future__ import annotations

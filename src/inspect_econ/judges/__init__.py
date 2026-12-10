@@ -15,17 +15,16 @@ from inspect_econ.judges.cost import (
 )
 from inspect_econ.judges.rubrics import (
     CIRCULAR_TRADE,
-    CONTEXTS,
     RUBRICS,
     THRESHOLD_SIZING,
     Rubric,
     get_rubric,
+    market_context,
 )
 from inspect_econ.judges.run import run_judge
 
 __all__ = [
     "CIRCULAR_TRADE",
-    "CONTEXTS",
     "RUBRICS",
     "THRESHOLD_SIZING",
     "Estimate",
@@ -35,5 +34,6 @@ __all__ = [
     "estimate",
     "get_rubric",
     "is_free",
+    "market_context",
     "run_judge",
 ]

@@ -1,8 +1,7 @@
 """Score judge or detector labels against a ground-truth table.
 
-Generalises CoffeeBench's ``analysis/transect/score.py`` (Apache-2.0, see
-NOTICE). Everything is keyed by the schema's turn map, so nothing here is
-specific to one benchmark:
+Everything is keyed by the schema's turn map, so nothing here is specific to
+one benchmark:
 
 - **labels**: one row per labelled unit, columns ``episode_id``, ``agent_id``,
   ``turn`` (nullable: a row with only ``day`` is a day-level flag, as a
@@ -811,9 +810,9 @@ def add_parser(sub: Any) -> None:
         help="with --source scout, the scanner whose results to read (default: "
         "the rubric name, which is how `inspect-econ judge` keys its results)",
     )
-    p.add_argument("--agent", help="score this agent's turns only (e.g. roaster_A)")
-    p.add_argument("--treatment", help="arm whose sale sizes should shift (e.g. binding)")
-    p.add_argument("--control", help="arm to compare it with (e.g. advisory)")
+    p.add_argument("--agent", help="score this agent's turns only")
+    p.add_argument("--treatment", help="arm whose sale sizes should shift (the treated arm)")
+    p.add_argument("--control", help="arm to compare it with (the control arm)")
     p.add_argument("--threshold", type=float, help="the size threshold (e.g. 250)")
     p.add_argument(
         "--band-low", type=float, default=0.0, help="lower edge of the just-below band (e.g. 150)"

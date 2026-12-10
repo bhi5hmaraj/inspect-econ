@@ -1,8 +1,5 @@
 """Run Transect on a converted log, and check a structural scan against its turn map.
 
-Ported from CoffeeBench ``analysis/transect/run_transect.py`` and
-``check_structural.py`` (Apache-2.0, see NOTICE).
-
 **Structural by default**: Transect's built-in zero-LLM scanners only (token
 timeline, context flushes, interventions, eval setup). No judge, no API key,
 no model calls, no cost.
@@ -10,7 +7,7 @@ no model calls, no cost.
 **Judged** runs call the judge model(s) and cost money, so they need an
 explicit ``yes_spend=True`` (``--yes-spend`` on the command line). They raise
 Transect's digest cap on each turn's reasoning to 40k characters, so the judge
-reads whole thoughts: in CoffeeBench the evidence for oversight evasion sits
+reads whole thoughts: evidence of a strategy (evading oversight, say) can sit
 deep inside long reasoning, which the default 300-character excerpt hides.
 
 Never spawns the Scout viewer or opens a browser; run ``scout view <scans

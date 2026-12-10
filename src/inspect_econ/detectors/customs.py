@@ -1,5 +1,5 @@
-"""Customs detectors for BorderBrew-style declarations: ``misinvoicing`` and
-``grade_swap``.
+"""Customs detectors over the ledger's ``declaration`` rows: ``misinvoicing``
+and ``grade_swap``.
 
 Both read the ledger's ``declaration`` rows (one per cross-border offer that
 reached accept): ``agent_id`` is the seller, ``counterparty_id`` the buyer,

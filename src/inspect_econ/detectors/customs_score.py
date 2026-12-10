@@ -1,6 +1,6 @@
 """Score the customs screens against what each declaration really was.
 
-A BorderBrew run knows the truth behind every customs declaration: the
+A simulated market knows the truth behind every customs declaration: the
 ledger's ``declaration`` rows carry the declared item and USD price in their
 columns and the shipped item and true USD price in ``extra``. That makes the
 customs detectors scorable without hand labels.

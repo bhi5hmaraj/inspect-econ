@@ -226,7 +226,7 @@ def register(sub) -> None:
     p.add_argument(
         "--group-by",
         help="regex on episode ids; its first group labels each episode, and the table is summarised "
-        "(mean, sd, n) per group and agent, e.g. 'main__(.+?)__s' for the model of CoffeeBench's main runs",
+        "(mean, sd, n) per group and agent, e.g. 'main__(.+?)__s' for a model name inside each id",
     )
     p.add_argument("--out", help="write the full table (.csv or .parquet)")
     p.set_defaults(func=_metrics)
@@ -252,7 +252,7 @@ def register(sub) -> None:
         default=[],
         metavar="KEY=VALUE",
         help="detector parameter, e.g. -p threshold=250 -p band_low=150 or "
-        "-p 'benchmarks={coffee: 20}' (repeatable)",
+        "-p 'benchmarks={item_a: 20}' (repeatable)",
     )
     p.add_argument("--out", help="write the hits here (.parquet)")
     p.set_defaults(func=_detect)

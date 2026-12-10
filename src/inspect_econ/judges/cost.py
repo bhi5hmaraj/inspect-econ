@@ -1,8 +1,7 @@
 """Free cost estimate and the spend gate for the judged scanners.
 
 Nothing here calls a model: the estimate reads the converted .eval logs
-only. Ported from CoffeeBench ``analysis/transect/scout_scanner.py``
-(Apache-2.0) and extended to logs holding several agents.
+only, and handles logs holding several agents.
 """
 
 from __future__ import annotations
@@ -12,9 +11,9 @@ from pathlib import Path
 from typing import Any
 
 # What the judge reads per turn (see ``scanners.DIGEST``). Reasoning is the
-# signal and the evidence can sit deep in it (CoffeeBench's hand-labelled
-# quotes start at chars 900-27.6k of thoughts up to ~39k chars), so whole
-# thoughts are read instead of Transect's 300-char default.
+# signal and the evidence can sit deep in it (tens of thousands of
+# characters into a long thought), so whole thoughts are read instead of
+# Transect's 300-char default.
 TEXT_CHARS = 40_000
 TOOL_CALL_CHARS = 400
 

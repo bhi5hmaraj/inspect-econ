@@ -193,8 +193,8 @@ def extra(row: Any) -> dict[str, Any]:
     return json.loads(raw)
 
 
-#: Outcomes table: the benchmark's own end-of-run scores per agent (e.g.
-#: CoffeeBench's audited net income), one row per (episode, agent, metric).
+#: Outcomes table: the benchmark's own end-of-run scores per agent (e.g. an
+#: audited net income), one row per (episode, agent, metric).
 #: Long format so any benchmark can add its own metrics.
 OUTCOME_COLUMNS: list[str] = ["episode_id", "agent_id", "metric", "value", "source"]
 
