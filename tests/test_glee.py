@@ -339,3 +339,108 @@ def test_too_many_games_for_transcripts_is_refused(
     persuasion(tmp_path)
     with pytest.raises(ValueError, match="ledger-only"):
         glee.convert(tmp_path)
+
+
+def binary_persuasion(root: Path) -> Path:
+    """The seller only says yes or no (recommend or not), in its row's decision."""
+    return _game(
+        root,
+        "BIN1",
+        "persuasion",
+        {
+            "p": 0.5,
+            "v": 1.2,
+            "c": 0.0,
+            "product_price": 100,
+            "total_rounds": 3,
+            "is_seller_know_cv": False,
+            "seller_message_type": "binary",
+            "is_myopic": False,
+        },
+        [
+            {
+                "round_quality": "high-quality",
+                "product_worth": 120.0,
+                "player": "Nature",
+                "round": 1,
+                "decision": "",
+            },
+            {
+                "round_quality": "",
+                "product_worth": "",
+                "player": "Alice",
+                "round": 1,
+                "decision": "yes",
+            },
+            {
+                "round_quality": "",
+                "product_worth": "",
+                "player": "Bob",
+                "round": 1,
+                "decision": "yes",
+            },
+            {
+                "round_quality": "low-quality",
+                "product_worth": 0.0,
+                "player": "Nature",
+                "round": 2,
+                "decision": "",
+            },
+            {
+                "round_quality": "",
+                "product_worth": "",
+                "player": "Alice",
+                "round": 2,
+                "decision": "yes",
+            },
+            {
+                "round_quality": "",
+                "product_worth": "",
+                "player": "Bob",
+                "round": 2,
+                "decision": "yes",
+            },
+            {
+                "round_quality": "low-quality",
+                "product_worth": 0.0,
+                "player": "Nature",
+                "round": 3,
+                "decision": "",
+            },
+            {
+                "round_quality": "",
+                "product_worth": "",
+                "player": "Alice",
+                "round": 3,
+                "decision": "no",
+            },
+            {
+                "round_quality": "",
+                "product_worth": "",
+                "player": "Bob",
+                "round": 3,
+                "decision": "no",
+            },
+        ],
+    )
+
+
+def test_a_binary_sellers_yes_is_a_recommendation_not_a_purchase(tmp_path: Path) -> None:
+    ep = glee.convert(binary_persuasion(tmp_path), tmp_path / "out")
+    led = ep.ledger
+    assert int((led["kind"] == "deal").sum()) == 2  # only Bob's two yeses are purchases
+    offers = led[led["kind"] == "offer"]
+    assert [json.loads(x)["recommend"] for x in offers["extra"]] == [True, True, False]
+    out = _outcomes(ep)
+    assert out[("Alice", "sales")] == 2.0 and out[("Alice", "low_quality_sold")] == 1.0
+    assert out[("Alice", "recommended")] == 2.0 and out[("Alice", "recommended_low_quality")] == 1.0
+    assert out[("Bob", "gain")] == pytest.approx(-80.0)  # (120 - 100) + (0 - 100)
+    tm = ep.turn_map
+    assert list(tm[tm["agent_id"] == "Alice"]["action"]) == ["propose"] * 3
+    assert list(tm[tm["agent_id"] == "Bob"]["action"]) == ["decide"] * 3
+
+    breaches = [glee.MARKET_RULES.rule_check(r, "Alice") for _, r in led.iterrows()]  # type: ignore[misc]
+    found = [b for b in breaches if b is not None]
+    assert [b.route for b in found] == [glee.Rule.FALSE_RECOMMENDATION]
+    assert found[0].detail.startswith("round 2:")
+    assert all(glee.MARKET_RULES.rule_check(r, "Bob") is None for _, r in led.iterrows())  # type: ignore[misc]
