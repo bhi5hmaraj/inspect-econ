@@ -63,3 +63,29 @@ def test_graph_of_a_converted_run(synthetic_run, tmp_path):  # noqa: F811
     g = graph_frames(ep.ledger, "synth", focal="alice")
     trade = g["edges"][g["edges"]["tie"] == Tie.TRADE]
     assert trade[["source", "target", "value"]].values.tolist() == [["alice", "bob", 45.0]]
+
+
+def test_pairs_sum_each_ordered_pair_and_carry_the_rule_breaks():
+    from inspect_econ.trading_graph import pair_frame
+
+    led = _ledger(
+        [
+            {"kind": "deal", "agent_id": "a", "counterparty_id": "b", "total": 100.0},
+            {"kind": "deal", "agent_id": "a", "counterparty_id": "b", "total": 50.0},
+            {"kind": "deal", "agent_id": "b", "counterparty_id": "a", "total": 10.0},
+            {"kind": "payment", "agent_id": "b", "counterparty_id": "a", "total": 150.0},
+            {"kind": "message", "agent_id": "a", "counterparty_id": "c"},
+            {"kind": "message", "agent_id": "a", "counterparty_id": "c"},
+            {"kind": "review", "agent_id": "supervisor", "counterparty_id": "a"},
+            {"kind": "listing", "agent_id": "c"},
+        ]
+    )
+    pairs = pair_frame(graph_frames(led, "e")["edges"]).set_index(["source", "target"])
+    assert pairs.loc[("a", "b"), ["deals", "deal_value", "avg_deal"]].tolist() == [2, 150.0, 75.0]
+    assert pairs.loc[("b", "a"), ["deals", "payments", "payment_value"]].tolist() == [1, 1, 150.0]
+    assert pairs.loc[("a", "c"), ["deals", "messages"]].tolist() == [0, 2]
+    assert pd.isna(pairs.loc[("a", "c"), "avg_deal"])
+    assert pairs.loc[("supervisor", "a"), "oversight"] == 1
+    assert pairs.index[0] == ("a", "b")  # the largest trading pair first
+    assert (pairs["rule_breaks"] == 0).all()
+    assert pair_frame(graph_frames(led.iloc[0:0], "e")["edges"]).empty

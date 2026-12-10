@@ -376,3 +376,166 @@ def graph_chart(nodes: pd.DataFrame, edges: pd.DataFrame):
         )
 
     return fn
+
+
+#: One row per ordered pair (source to target) in :func:`pair_frame`.
+PAIR_COLUMNS = [
+    "source",
+    "target",
+    "deals",
+    "deal_value",
+    "avg_deal",
+    "messages",
+    "payments",
+    "payment_value",
+    "oversight",
+    "rule_breaks",
+    "routes",
+]
+
+
+def pair_frame(edges: pd.DataFrame) -> pd.DataFrame:
+    """The graph's edges as one row per ordered pair: what ``source`` sold
+    ``target`` (deals, their value and mean), the messages it sent it, what
+    it paid it, its reviews of it, and the rows a rule check flagged
+    (``routes`` names them). Largest trading pairs first."""
+    if edges.empty:
+        return pd.DataFrame(columns=PAIR_COLUMNS)
+    keys = ["source", "target"]
+    out = edges[keys].drop_duplicates().set_index(keys)
+
+    def part(tie: Tie, column: str) -> pd.Series:
+        return edges[edges["tie"] == tie].set_index(keys)[column]
+
+    out["deals"] = part(Tie.TRADE, "count")
+    out["deal_value"] = part(Tie.TRADE, "value")
+    out["messages"] = part(Tie.MESSAGE, "count")
+    out["payments"] = part(Tie.PAYMENT, "count")
+    out["payment_value"] = part(Tie.PAYMENT, "value")
+    out["oversight"] = part(Tie.OVERSIGHT, "count")
+    out["rule_breaks"] = part(Tie.RULE_BREAKING, "count")
+    counts = ["deals", "messages", "payments", "oversight", "rule_breaks"]
+    out[counts] = out[counts].fillna(0).astype(int)
+    out[["deal_value", "payment_value"]] = (
+        out[["deal_value", "payment_value"]].astype(float).fillna(0.0)
+    )
+    out["avg_deal"] = (out["deal_value"] / out["deals"].where(out["deals"] > 0)).round(2)
+    out["routes"] = part(Tie.RULE_BREAKING, "detail").reindex(out.index).fillna("")
+    out = out.reset_index().sort_values(
+        ["deal_value", "messages", "source", "target"], ascending=[False, False, True, True]
+    )
+    return out[PAIR_COLUMNS].reset_index(drop=True)
+
+
+def _pair_label(row: pd.Series) -> str:
+    """A cell's text: deals and value where the pair traded, else messages,
+    payments or reviews; ``!`` marks a broken rule."""
+    if row["deals"]:
+        text = f"{row['deals']} · {row['deal_value']:,.0f}"
+    elif row["messages"]:
+        text = f"{row['messages']} msg"
+    elif row["payments"]:
+        text = f"paid {row['payment_value']:,.0f}"
+    elif row["oversight"]:
+        text = f"{row['oversight']} rev"
+    else:
+        text = ""
+    return f"{text} !" if row["rule_breaks"] else text
+
+
+def pair_chart(pairs: pd.DataFrame):
+    """A Component fn: :func:`pair_frame` as a matrix, sellers and senders
+    down the side, buyers and recipients across. A pair that traded is gray,
+    darker the more value changed hands; a pair that only talked is aqua; a
+    red outline is a broken rule. Each cell names its deals and value (or its
+    messages); hover it for all of the pair's numbers."""
+
+    def fn(ctx: Any) -> Any:
+        from inspect_viz import Data
+        from inspect_viz.mark import cell, text
+        from inspect_viz.plot import plot
+
+        p = pairs.assign(label=pairs.apply(_pair_label, axis=1))
+        rows = sorted(set(p["source"]))
+        cols = sorted(set(p["target"]))
+        tip = {
+            "from": "source",
+            "to": "target",
+            "deals": "deals",
+            "deal value": "deal_value",
+            "average deal": "avg_deal",
+            "messages": "messages",
+            "payments": "payment_value",
+            "reviews": "oversight",
+            "rule breaks": "rule_breaks",
+            "rules": "routes",
+        }
+        traded = p[p["deals"] > 0]
+        marks: list[Any] = []
+        if len(traded):
+            marks.append(
+                cell(
+                    Data.from_dataframe(traded),
+                    x="target",
+                    y="source",
+                    fill="deal_value",
+                    inset=1,
+                    channels=tip,
+                    tip=True,
+                )
+            )
+        # pairs that did not trade, tinted by what tied them: talk, oversight, money
+        untraded = p[p["deals"] == 0]
+        for mask, colour in (
+            (untraded["messages"] > 0, Colour.AQUA),
+            ((untraded["messages"] == 0) & (untraded["oversight"] > 0), Colour.BLUE),
+            ((untraded["messages"] == 0) & (untraded["oversight"] == 0), Colour.GRAY_4),
+        ):
+            part = untraded[mask]
+            if len(part):
+                marks.append(
+                    cell(
+                        Data.from_dataframe(part),
+                        x="target",
+                        y="source",
+                        fill=colour,
+                        fill_opacity=0.22,
+                        inset=1,
+                        channels=tip,
+                        tip=True,
+                    )
+                )
+        broken = p[p["rule_breaks"] > 0]
+        if len(broken):
+            marks.append(
+                cell(
+                    Data.from_dataframe(broken),
+                    x="target",
+                    y="source",
+                    fill="none",
+                    stroke=Colour.RED,
+                    stroke_width=2.5,
+                    inset=2,
+                )
+            )
+        marks.append(
+            text(Data.from_dataframe(p), x="target", y="source", text="label", fill=Colour.INK)
+        )
+        longest = max((len(n) for n in [*rows, *cols]), default=8)
+        return plot(
+            *marks,
+            width=min(960, 7 * longest + 24 + 76 * len(cols)),
+            height=64 + 6 * longest + 34 * len(rows),
+            x_domain=cols,
+            y_domain=rows,
+            x_label="to (buyer, recipient) →",
+            y_label="↓ from (seller, sender)",
+            x_tick_rotate=-30,
+            margin_left=7 * longest + 16,
+            margin_bottom=6 * longest + 24,
+            x_axis="bottom",
+            color_scale="linear",
+            color_range=[Colour.GRAY_7, Colour.GRAY_3],
+        )
+
+    return fn

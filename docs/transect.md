@@ -46,6 +46,8 @@ From top to bottom, the section shows:
 | Structuring evidence | The structuring detector's evidence turns, as dashed marks |
 | Sales per turn | The value of each turn's sales |
 | Equity | The agent's equity, from end-of-day snapshots |
+| Who dealt with whom | The whole episode's graph: trades, payments, messages, reviews and rule-breaking, one arrow per kind and pair |
+| Pairs | One cell per ordered pair (seller or sender down the side): the pair's deals and their value, shaded darker the more value; aqua where they only talked, blue for reviews, a red outline where a rule was broken. A sortable table below lists every pair's deals, value, mean deal, messages, payments, reviews and rule breaks |
 | Deal table | Each deal's turn, day, side, counterparty, item, size, review outcome, flag and band |
 
 Each event sits on the agent's last turn at or before it in simulated time. The activity also

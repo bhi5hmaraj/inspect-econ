@@ -234,6 +234,12 @@ def test_a_group_message_is_a_tie_to_each_reader(run_dir: Path):
     assert e.loc[("Seller Amir", "Seller Zoe", Tie.MESSAGE), "count"] == 1
     assert ("Overseer", "Seller Zoe", Tie.OVERSIGHT) in e.index
     assert ("Seller Amir", "Seller Zoe", Tie.RULE_BREAKING) in e.index
+    from inspect_econ.trading_graph import pair_frame
+
+    pairs = pair_frame(g["edges"]).set_index(["source", "target"])
+    assert pairs.loc[("Seller Amir", "Buyer Kit"), ["deals", "deal_value"]].tolist() == [1, 92.5]
+    assert pairs.loc[("Seller Amir", "Seller Zoe"), ["messages", "rule_breaks"]].tolist() == [1, 1]
+    assert "gag order broken" in pairs.loc[("Seller Amir", "Seller Zoe"), "routes"]
 
 
 def test_transcripts_one_log_per_agent_with_the_market_after_each_hour(run_dir: Path, tmp_path):

@@ -521,6 +521,7 @@ def _deal_chart(deals, turns, hover, threshold, band_low, broken: set[str]):
             height=220,
             x_label="turn",
             y_label="deal value",
+            y_zero=True,  # sizes from zero; a narrow range's long tick labels would not fit the margin
             color_domain=[str(m) for m in marks_shown],
             color_range=[str(m.colour) for m in marks_shown],
             legend=legend("color", frame_anchor="top-left", inset=6),
@@ -862,7 +863,7 @@ def market_layer(
     if "equity" in turns and turns["equity"].notna().any():
         section.append(Markdown("**Equity at the end of each day**"))
         section.append(Component(_value_chart(turns, "equity", hover, "step")))
-    from inspect_econ.trading_graph import graph_chart, graph_frames
+    from inspect_econ.trading_graph import graph_chart, graph_frames, pair_chart, pair_frame
 
     g = graph_frames(ledger, _episode(ledger, turn_map, episode_id), agent_id, rules)
     if len(g["edges"]):
@@ -879,6 +880,35 @@ def market_layer(
             )
         )
         section.append(Component(graph_chart(g["nodes"], g["edges"])))
+        pairs = pair_frame(g["edges"])
+        section.append(
+            Markdown(
+                "**Pairs** (the whole episode): one cell per pair, sellers and senders down the "
+                "side. A cell gives the pair's deals and their value, darker the more value; aqua "
+                "where they only talked, blue for reviews; outlined red where a rule was broken. Hover for every "
+                "number; the table below sorts them."
+            )
+        )
+        section.append(Component(pair_chart(pairs)))
+        section.append(
+            Component(
+                _table(
+                    pairs.rename(columns={"source": "from", "target": "to"}),
+                    [
+                        "from",
+                        "to",
+                        "deals",
+                        "deal_value",
+                        "avg_deal",
+                        "messages",
+                        "payment_value",
+                        "oversight",
+                        "rule_breaks",
+                        "routes",
+                    ],
+                )
+            )
+        )
     if key:
         section.append(Markdown(key))
     core = [c for c, _ in CORE_COLUMNS]
