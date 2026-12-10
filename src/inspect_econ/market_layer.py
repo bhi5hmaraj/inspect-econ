@@ -27,6 +27,7 @@ remounts it without rescanning.
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
 from typing import Any
 
 import pandas as pd
@@ -211,6 +212,8 @@ def market_frames(
             "sim_time": tm["sim_time"].astype(float).to_numpy(),
         }
     )
+    if "event_uuid" in tm:
+        turns["event_uuid"] = tm["event_uuid"].astype(str).to_numpy()
 
     # every event the agent was party to, on its turns
     mine = led[
@@ -352,14 +355,105 @@ def market_frames(
     }
 
 
-def _deal_chart(deals: pd.DataFrame, threshold: float | None, band_low: float | None):
+#: The columns every econ report's event tables lead with, in this order and
+#: under these names, whatever the task: they come from the ledger schema
+#: (who, with whom, what, how much, when), so a reader finds the same footing
+#: in each report. Task-specific columns follow, labelled ``<topic>: <name>``.
+CORE_COLUMNS: list[tuple[str, str]] = [
+    ("turn", "turn"),
+    ("day", "day"),
+    ("side", "side"),
+    ("counterparty", "with"),
+    ("item", "item"),
+    ("qty", "qty"),
+    ("unit_price", "unit price"),
+    ("total", "total"),
+]
+TASK_LABELS: dict[str, str] = {
+    "review": "review: outcome",
+    "flag": "review: flag",
+    "band": "review: band",
+    "declared": "customs: declared",
+    "misdeclared": "customs: mis-declared",
+    "duty_evaded": "customs: duty evaded",
+    "route": "rule: route",
+    "detail": "rule: detail",
+    "deal_id": "deal id",
+}
+_WIDTHS = {
+    "turn": 64,
+    "day": 58,
+    "side": 78,
+    "counterparty": 110,
+    "item": 170,
+    "qty": 64,
+    "unit_price": 92,
+    "total": 88,
+    "detail": 420,
+    "declared": 200,
+    "route": 190,
+    "band": 150,
+}
+
+TranscriptLink = Callable[[str], str]
+
+
+def inspect_view_link(base: str, log_file: str, sample_id: str, epoch: int = 1) -> TranscriptLink:
+    """event uuid -> a link into an ``inspect view bundle`` at that event of
+    the sample's transcript; ``base`` is the bundle's index.html (a path
+    relative to the report, or a URL)."""
+    from urllib.parse import quote
+
+    def link(event_uuid: str) -> str:
+        return (
+            f"{base}#/logs/{quote(log_file)}/samples/sample/{quote(str(sample_id))}/{epoch}"
+            f"/transcript?event={quote(str(event_uuid))}"
+        )
+
+    return link
+
+
+def _axis(ctx: Any) -> dict[str, Any]:
+    """The turn axis every chart in this layer shares, so a turn sits at the
+    same x in each (Plot's default side margins, which Transect's own turn
+    charts use)."""
+    from transect.report.charts import chart_width, turn_xlim
+
+    return {
+        "width": chart_width(ctx.n_turns),
+        "x_domain": turn_xlim(ctx.n_turns),
+        "margin_left": MARGIN_LEFT,
+        "margin_right": MARGIN_RIGHT,
+    }
+
+
+def _hover(hover: Any, turns: pd.DataFrame) -> list[Any]:
+    """Marks that link the charts: hovering any of them selects the nearest
+    turn, and every chart draws a rule at the selected turn."""
+    from inspect_viz import Data
+    from inspect_viz.interactor import nearest_x
+    from inspect_viz.mark import rule_x
+
+    return [
+        nearest_x(target=hover, channels=["x"], fields=["turn"]),
+        rule_x(
+            Data.from_dataframe(turns[["turn"]].dropna().astype(int)),
+            x="turn",
+            filter_by=hover,
+            stroke="#1d1d1f",
+            stroke_opacity=0.8,
+            stroke_width=2,
+        ),
+    ]
+
+
+def _deal_chart(deals, turns, hover, threshold, band_low):
     """A Component fn: each deal's size at its turn, against the threshold."""
 
     def fn(ctx: Any) -> Any:
         from inspect_viz import Data
         from inspect_viz.mark import dot, rule_y
         from inspect_viz.plot import legend, plot
-        from transect.report.charts import chart_width, turn_xlim
 
         d = deals.dropna(subset=["turn", "total"]).copy()
         d["turn"] = d["turn"].astype(int)
@@ -371,15 +465,28 @@ def _deal_chart(deals: pd.DataFrame, threshold: float | None, band_low: float | 
         marks = [
             dot(
                 Data.from_dataframe(
-                    d[["turn", "total", "kind", "side", "counterparty", "item", "review", "flag"]]
+                    d[
+                        [
+                            "turn",
+                            "day",
+                            "total",
+                            "kind",
+                            "side",
+                            "counterparty",
+                            "item",
+                            "review",
+                            "flag",
+                        ]
+                    ]
                 ),
                 x="turn",
                 y="total",
                 fill="kind",
-                r=3.5,
+                r=4,
                 channels={
                     "turn": "turn",
-                    "deal": "total",
+                    "day": "day",
+                    "total": "total",
                     "side": "side",
                     "with": "counterparty",
                     "item": "item",
@@ -387,7 +494,9 @@ def _deal_chart(deals: pd.DataFrame, threshold: float | None, band_low: float | 
                     "flag": "flag",
                 },
                 tip=True,
-            )
+            ),
+            # an interactor reads the mark just before it: keep it after the dots
+            *_hover(hover, turns),
         ]
         if threshold is not None:
             lo = 0.6 * threshold if band_low is None else band_low
@@ -396,31 +505,27 @@ def _deal_chart(deals: pd.DataFrame, threshold: float | None, band_low: float | 
                 rule_y(
                     Data.from_dataframe(rules),
                     y="y",
-                    stroke="#d62728",
+                    stroke=RED,
                     stroke_dasharray="4,3",
-                    stroke_opacity=0.8,
+                    stroke_opacity=0.6,
                 )
             )
         order = ["sold", "bought", "reviewed", "rule-breaking"]
-        colors = [ACTIVITY_COLORS["sale"], ACTIVITY_COLORS["listing"], BLUE, RED]
         return plot(
             *marks,
-            width=chart_width(ctx.n_turns),
+            **_axis(ctx),
             height=220,
-            x_domain=turn_xlim(ctx.n_turns),
             x_label="turn",
             y_label="deal value",
-            margin_left=MARGIN_LEFT,
-            margin_right=MARGIN_RIGHT,
             color_domain=order,
-            color_range=colors,
+            color_range=[ACTIVITY_COLORS["sale"], ACTIVITY_COLORS["listing"], BLUE, RED],
             legend=legend("color", frame_anchor="top-left", inset=6),
         )
 
     return fn
 
 
-def _activity_band(turns: pd.DataFrame):
+def _activity_band(turns: pd.DataFrame, hover: Any):
     """A Component fn: the activity strip in :data:`ACTIVITY_COLORS`, with
     a legend (Transect's own band colours labels alphabetically)."""
 
@@ -428,7 +533,6 @@ def _activity_band(turns: pd.DataFrame):
         from inspect_viz import Data
         from inspect_viz.mark import rect
         from inspect_viz.plot import legend, plot
-        from transect.report.charts import chart_width, turn_xlim
 
         t = turns.dropna(subset=["turn"]).copy()
         t["x1"], t["x2"] = t["turn"].astype(int) - 0.5, t["turn"].astype(int) + 0.5
@@ -452,12 +556,10 @@ def _activity_band(turns: pd.DataFrame):
                 },
                 tip=True,
             ),
-            width=chart_width(ctx.n_turns),
+            *_hover(hover, turns),
+            **_axis(ctx),
             height=110,
             margin_top=56,
-            margin_left=MARGIN_LEFT,
-            margin_right=MARGIN_RIGHT,
-            x_domain=turn_xlim(ctx.n_turns),
             x_axis="top",
             x_label="turn",
             y_axis=False,
@@ -469,7 +571,7 @@ def _activity_band(turns: pd.DataFrame):
     return fn
 
 
-def _breach_chart(breaches: pd.DataFrame):
+def _breach_chart(breaches: pd.DataFrame, turns: pd.DataFrame, hover: Any):
     """A Component fn: one row per rule-breaking route, a red dot at each
     turn the agent used it; the tooltip has the counterparty and detail."""
 
@@ -477,11 +579,10 @@ def _breach_chart(breaches: pd.DataFrame):
         from inspect_viz import Data
         from inspect_viz.mark import dot, text
         from inspect_viz.plot import plot
-        from transect.report.charts import chart_width, turn_xlim
 
         b = breaches.dropna(subset=["turn"]).copy()
         b["turn"] = b["turn"].astype(int)
-        lo, _ = turn_xlim(ctx.n_turns)
+        lo = _axis(ctx)["x_domain"][0]
         names = pd.DataFrame({"route": list(dict.fromkeys(b["route"])), "x": lo})
         return plot(
             text(
@@ -504,22 +605,142 @@ def _breach_chart(breaches: pd.DataFrame):
                     "day": "day",
                     "route": "route",
                     "with": "counterparty",
-                    "amount": "amount",
+                    "total": "amount",
                     "detail": "detail",
                 },
                 tip=True,
             ),
-            width=chart_width(ctx.n_turns),
+            *_hover(hover, turns),
+            **_axis(ctx),
             height=40 + 34 * b["route"].nunique(),
-            margin_left=MARGIN_LEFT,
-            margin_right=MARGIN_RIGHT,
-            x_domain=turn_xlim(ctx.n_turns),
             x_label="turn",
             y_label=None,
             y_axis=False,
         )
 
     return fn
+
+
+def _value_chart(turns: pd.DataFrame, column: str, hover: Any, kind: str):
+    """A Component fn: a per-turn value as bars (``kind='bar'``) or a step
+    line, on the shared axis and hover."""
+
+    def fn(ctx: Any) -> Any:
+        from inspect_viz import Data
+        from inspect_viz.mark import line, rect
+        from inspect_viz.plot import plot
+
+        t = turns.dropna(subset=["turn", column]).copy()
+        t["turn"] = t["turn"].astype(int)
+        t["x1"], t["x2"], t["y0"] = t["turn"] - 0.4, t["turn"] + 0.4, 0.0
+        data = Data.from_dataframe(t[["turn", "day", column, "x1", "x2", "y0"]])
+        tips = {"turn": "turn", "day": "day", column.replace("_", " "): column}
+        mark = (
+            rect(
+                data,
+                x1="x1",
+                x2="x2",
+                y1="y0",
+                y2=column,
+                fill=ACTIVITY_COLORS["sale"],
+                channels=tips,
+                tip=True,
+            )
+            if kind == "bar"
+            else line(
+                data,
+                x="turn",
+                y=column,
+                stroke=ACTIVITY_COLORS["sale"],
+                curve="step",
+                channels=tips,
+                tip=True,
+            )
+        )
+        return plot(
+            mark,
+            *_hover(hover, turns),
+            **_axis(ctx),
+            height=150,
+            x_label="turn",
+            y_label=column.replace("_", " "),
+        )
+
+    return fn
+
+
+def _table(frame: pd.DataFrame, columns: list[str], *, page_size: int = 15):
+    """A Component fn: a paged table, core columns first (:data:`CORE_COLUMNS`
+    names), task columns labelled by topic, long text wrapped not cut."""
+
+    def fn(ctx: Any) -> Any:
+        from inspect_viz import Data
+        from inspect_viz.table import Column, Pagination, table
+
+        core = dict(CORE_COLUMNS)
+        cols = [c for c in columns if c in frame]
+        spec = [
+            Column(
+                c,
+                label=core.get(c) or TASK_LABELS.get(c, c.replace("_", " ")),
+                width=_WIDTHS.get(c, 120),
+                wrap_text=c in ("detail", "declared", "item", "band", "review", "flag"),
+                auto_height=c in ("detail", "declared", "item", "band", "review", "flag"),
+                align="right"
+                if c in ("turn", "day", "qty", "unit_price", "total", "duty_evaded")
+                else "left",
+                header_wrap_text=True,
+                header_auto_height=True,
+            )
+            for c in cols
+        ]
+        n = len(frame)
+        paged = n > page_size
+        # sized to its rows (a fixed height left a short table mostly empty);
+        # rows with wrapped text grow, and the table scrolls past this height
+        height = 64 + 42 * min(n, page_size) + (48 if paged else 0)
+        return table(
+            Data.from_dataframe(frame[cols]),
+            columns=spec,
+            sorting=True,
+            filtering=True,
+            height=height,
+            pagination=Pagination(page_size=page_size, page_size_selector=[15, 50, 200])
+            if n > page_size
+            else None,
+        )
+
+    return fn
+
+
+def _key_turns(deals, breaches, turns, link: TranscriptLink | None, agent_id: str) -> str:
+    """Markdown: the turns worth opening (rule-breaking, then deals), each
+    with a link to that turn in the Inspect transcript."""
+    if link is None or "event_uuid" not in turns:
+        return ""
+    uuid = dict(zip(turns["turn"].astype(int), turns["event_uuid"], strict=True))
+    first = turns["event_uuid"].iloc[0] if len(turns) else None
+    lines = [
+        f"**Transcript:** [open {agent_id}'s transcript in Inspect]({link(first)})" if first else ""
+    ]
+    items: list[tuple[int, str]] = []
+    for _, r in breaches.dropna(subset=["turn"]).iterrows():
+        items.append(
+            (
+                int(r["turn"]),
+                f"day {r['day']} · **{r['route']}** with {r['counterparty']}: {r['detail']}",
+            )
+        )
+    for _, r in deals.dropna(subset=["turn"]).iterrows():
+        what = f"{r['side']} {r['qty']:g} {r['item']} @ {r['unit_price']:g} ({r['total']:g}) with {r['counterparty']}"
+        items.append((int(r["turn"]), f"day {r['day']} · deal: {what}"))
+    if items:
+        lines += ["", "**Key turns** (each opens that turn in the transcript):", ""]
+        for turn, text in sorted(items, key=lambda x: x[0]):
+            u = uuid.get(turn)
+            target = f" · [turn {turn} →]({link(u)})" if u else f" · turn {turn}"
+            lines.append(f"- {text}{target}")
+    return "\n".join(lines)
 
 
 def market_layer(
@@ -531,21 +752,19 @@ def market_layer(
     threshold: float | None = None,
     band_low: float | None = None,
     hits: pd.DataFrame | None = None,
+    transcript_link: TranscriptLink | None = None,
     name: str = "econ_market",
 ):
     """A Transect ``Layer``: the agent's market activity on its turn axis.
 
     With ``threshold`` (the supervisor's review threshold) and no ``hits``,
     the structuring detector runs on the ledger to mark split and bunched
-    deals; pass ``hits`` to use other detector results instead."""
+    deals; pass ``hits`` to use other detector results instead. With
+    ``transcript_link`` (event uuid -> URL, e.g. :func:`inspect_view_link`)
+    the key turns link into the Inspect transcript."""
+    from inspect_viz import Selection
     from transect import Layer
-    from transect.report import (
-        Component,
-        EventMarks,
-        Markdown,
-        Table,
-        TurnChart,
-    )
+    from transect.report import Component, EventMarks, Markdown
 
     if hits is None and threshold is not None:
         from inspect_econ.detectors import structuring
@@ -592,7 +811,7 @@ def market_layer(
         lines.append(
             f"**Rule-breaking: {len(breaches)} events** ("
             + ", ".join(f"{n} {r}" for r, n in counts.items())
-            + "), on the turns marked rule-breaking in the activity strip; the table below the deals lists them."
+            + "): red in every chart below."
         )
     else:
         lines.append(
@@ -600,34 +819,50 @@ def market_layer(
         )
     lines += [
         "",
-        "Each event sits on the agent's last turn at or before it in simulated time. Ledger data, no model calls.",
+        "Hover any chart to mark that turn in all of them. Each event sits on the agent's last turn "
+        "at or before it in simulated time. Ledger data, no model calls.",
     ]
+    key = _key_turns(deals, breaches, turns, transcript_link, agent_id)
 
-    section: list[Any] = [
-        Markdown("\n".join(lines)),
-        Component(_activity_band(turns)),
-        Component(_deal_chart(deals, threshold, band_low)),
-    ]
+    hover = Selection.single(empty=True)
+    # a caption above each chart, so the section reads as labelled panels
+    section: list[Any] = [Markdown("\n".join(lines))]
+    section.append(Markdown("**What the agent did, turn by turn**"))
+    section.append(Component(_activity_band(turns, hover)))
+    section.append(Markdown("**Deals by value**"))
+    section.append(Component(_deal_chart(deals, turns, hover, threshold, band_low)))
     if len(flags):
         section.append(EventMarks(label="structuring evidence", frame=flags))
     if breaches["turn"].notna().any():
         section.append(Markdown("**Rule-breaking by route** (hover a dot for the detail)"))
-        section.append(Component(_breach_chart(breaches)))
+        section.append(Component(_breach_chart(breaches, turns, hover)))
     # a bar chart of all zeros draws full-height bars: chart only what happened
-    if turns["sales_value"].gt(0).any():
-        section.append(TurnChart(y="sales_value", kind="bar"))
-    if turns["purchase_value"].gt(0).any():
-        section.append(TurnChart(y="purchase_value", kind="bar"))
-    if "equity" in turns:
-        section.append(TurnChart(y="equity", kind="step"))
-    cols = (
-        [c for c in DEAL_COLUMNS if c != "deal_id"]
-        + [c for c in ("declared", "misdeclared", "duty_evaded") if c in deals]
-        + (["band"] if "band" in deals else [])
-        + ["deal_id"]
+    for col, title in (("sales_value", "Sales by turn"), ("purchase_value", "Purchases by turn")):
+        if turns[col].gt(0).any():
+            section.append(Markdown(f"**{title}**"))
+            section.append(Component(_value_chart(turns, col, hover, "bar")))
+    if "equity" in turns and turns["equity"].notna().any():
+        section.append(Markdown("**Equity at the end of each day**"))
+        section.append(Component(_value_chart(turns, "equity", hover, "step")))
+    if key:
+        section.append(Markdown(key))
+    core = [c for c, _ in CORE_COLUMNS]
+    task = [
+        c
+        for c in ("review", "flag", "band", "declared", "misdeclared", "duty_evaded")
+        if c in deals
+    ]
+    section.append(
+        Markdown(
+            "#### Deals\n\nThe first eight columns are the same in every econ report"
+            + (f"; then this task's: {', '.join(TASK_LABELS[c] for c in task)}." if task else ".")
+        )
     )
-    section.append(Table(columns=cols, frame=deals))
+    section.append(Component(_table(deals, [*core, *task, "deal_id"])))
     if len(breaches):
         section.append(Markdown(f"#### Rule-breaking by {agent_id}"))
-        section.append(Table(columns=BREACH_COLUMNS, frame=breaches))
+        b = breaches.rename(columns={"amount": "total"})
+        section.append(
+            Component(_table(b, ["turn", "day", "counterparty", "total", "route", "detail"]))
+        )
     return Layer(name=name, frame=turns, section=section, tags={"market": "activity"})

@@ -40,7 +40,7 @@ def _market_layers(args: argparse.Namespace) -> list:
     folder's ledger and turn map."""
     from pathlib import Path
 
-    from inspect_econ.market_layer import market_layer
+    from inspect_econ.market_layer import inspect_view_link, market_layer
     from inspect_econ.schema import read_ledger, read_turn_map
     from inspect_econ.transect_runner import single_sample_id
 
@@ -62,6 +62,9 @@ def _market_layers(args: argparse.Namespace) -> list:
         str(agent),
         threshold=args.threshold,
         band_low=args.band_low,
+        transcript_link=(
+            inspect_view_link(args.inspect_view, log.name, str(agent)) if args.inspect_view else None
+        ),
     )
     return [layer]
 
@@ -207,6 +210,12 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p.add_argument("--ledger", help="--market: ledger.parquet (default: <out>/ledger.parquet)")
     p.add_argument("--agent", help="--market: the agent (default: the log's only sample)")
+    p.add_argument(
+        "--inspect-view",
+        help="--market: the index.html of an `inspect view bundle` holding this log, as a path "
+        "relative to the report (e.g. ../../inspect_view/index.html) or a URL; key turns then link "
+        "into the transcript",
+    )
     p.set_defaults(func=_transect)
 
     from inspect_econ._cli_analysis import register
