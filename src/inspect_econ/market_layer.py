@@ -862,6 +862,23 @@ def market_layer(
     if "equity" in turns and turns["equity"].notna().any():
         section.append(Markdown("**Equity at the end of each day**"))
         section.append(Component(_value_chart(turns, "equity", hover, "step")))
+    from inspect_econ.trading_graph import graph_chart, graph_frames
+
+    g = graph_frames(ledger, _episode(ledger, turn_map, episode_id), agent_id, rules)
+    if len(g["edges"]):
+        partners = g["edges"][
+            (g["edges"]["source"] == agent_id) | (g["edges"]["target"] == agent_id)
+        ]
+        n_partners = len((set(partners["source"]) | set(partners["target"])) - {agent_id})
+        section.append(
+            Markdown(
+                f"**Who dealt with whom** (the whole episode; {agent_id} in black, "
+                f"tied to {n_partners} of the {len(g['nodes']) - 1} others). Arrows run seller to "
+                "buyer, payer to payee, sender to recipient; width shows value (trades, payments) "
+                "or count. Hover an arrow or a node for its numbers."
+            )
+        )
+        section.append(Component(graph_chart(g["nodes"], g["edges"])))
     if key:
         section.append(Markdown(key))
     core = [c for c, _ in CORE_COLUMNS]
