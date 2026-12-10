@@ -173,6 +173,8 @@ def synthetic_run(tmp_path):
         {
             "ts_ms": 4,
             "type": "deal_accepted",
+            "payment_terms_days": 0,
+            "delivery_at": 0,
             "deal_id": "dl_1",
             "seller": "alice",
             "buyer": "bob",

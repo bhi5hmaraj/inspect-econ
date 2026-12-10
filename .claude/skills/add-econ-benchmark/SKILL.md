@@ -76,11 +76,16 @@ message snapshot review`. The conventions that metrics and detectors rely on:
   `day` on every row.
 - Anything benchmark-specific goes in `extra`, never in new columns.
 
-Parse the benchmark's raw event types and tool names into `StrEnum`s and
-dispatch with an exhaustive `match` ending in `assert_never`
-(`adapters/coffeebench_events.py` and the loop in `adapters/coffeebench.py`
-show the pattern). An event the adapter skips gets its own `case` with a
-comment saying why, so a gap in the ledger is a visible decision.
+Type the raw log, not just its tags: one `TypedDict` per event type,
+tagged by a `StrEnum` member, validated line by line with a pydantic
+`TypeAdapter` (discriminated on the tag), so a bad line fails where it is
+read. Require a field only if every log has it and the adapter reads it;
+make the rest `NotRequired`. Use `pydantic.JsonValue`, not `Any`, for payloads
+the adapter passes through. Dispatch with `match e["type"]`, which narrows `e`
+to its TypedDict, ending in `assert_never`. An event the adapter skips gets
+its own `case` with a comment saying why, so a gap in the ledger is a
+visible decision. `adapters/coffeebench_events.py` and the loop in
+`adapters/coffeebench.py` show the pattern.
 
 ### 3. Write the outcomes
 

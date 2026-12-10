@@ -74,10 +74,17 @@ from pathlib import Path
 from typing import Any, assert_never
 
 import pandas as pd
+from pydantic import ValidationError
 
 from inspect_econ.adapters.borderbrew import MARKET_RULES as BORDERBREW_RULES
 from inspect_econ.adapters.borderbrew import AuditTrail, Borders, audit_metadata
-from inspect_econ.adapters.coffeebench_events import Action, EventType, StepStatus
+from inspect_econ.adapters.coffeebench_events import (
+    EVENTS,
+    Action,
+    Event,
+    EventType,
+    StepStatus,
+)
 from inspect_econ.schema import Episode, MarketEvent, ledger_frame, outcomes_frame, turn_map_frame
 
 SOURCE = "inspect_econ"
@@ -122,15 +129,22 @@ def release_summary(run_dir: str | Path) -> dict[str, Any] | None:
     return None
 
 
-def load_run(run_dir: str | Path) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+def load_run(run_dir: str | Path) -> tuple[list[Event], dict[str, Any]]:
     """Read ``run.events.jsonl`` and ``run.json`` from a run folder (plain or
     gzipped, in the folder or its ``raw/`` subfolder). Where the released
     dataset's ``summary.json`` is present, its model ids replace the
     placeholders in ``run.json`` and ``run_start``, and its ``meta`` is kept
     as ``run["release_meta"]``."""
     run_dir = Path(run_dir)
-    with _open_text(_run_file(run_dir, "run.events.jsonl")) as f:
-        events = [json.loads(line) for line in f if line.strip()]
+    path = _run_file(run_dir, "run.events.jsonl")
+    events: list[Event] = []
+    with _open_text(path) as f:
+        for n, line in enumerate(f, 1):
+            if line.strip():
+                try:
+                    events.append(EVENTS.validate_json(line))
+                except ValidationError as err:
+                    raise ValueError(f"{path}:{n}: not a CoffeeBench event: {err}") from err
     with _open_text(_run_file(run_dir, "run.json")) as f:
         run = json.load(f)
     summary = release_summary(run_dir)
@@ -138,7 +152,7 @@ def load_run(run_dir: str | Path) -> tuple[list[dict[str, Any]], dict[str, Any]]
         run["models"] = summary["models"]
         run["release_meta"] = summary.get("meta")
         for e in events:
-            if e.get("type") == "run_start":
+            if e["type"] is EventType.RUN_START:
                 e["models"] = summary["models"]
     return events, run
 
@@ -148,16 +162,29 @@ def default_episode_id(run_dir: str | Path) -> str:
     return f"{run_dir.parent.name}/{run_dir.name}"
 
 
-def llm_agents(events: list[dict[str, Any]], run: dict[str, Any] | None = None) -> list[str]:
+def _run_models(events: list[Event]) -> dict[str, Any]:
+    """``run_start``'s model per agent ({} when the log has no ``run_start``)."""
+    for e in events:
+        if e["type"] is EventType.RUN_START:
+            return e["models"]
+    return {}
+
+
+def _day_end_index(events: list[Event], day: int) -> int:
+    """Index of ``day``'s ``day_end`` (the log's length when there is none)."""
+    for j, e in enumerate(events):
+        if e["type"] is EventType.DAY_END and e["day"] == day:
+            return j
+    return len(events)
+
+
+def llm_agents(events: list[Event], run: dict[str, Any] | None = None) -> list[str]:
     """Agent ids driven by a language model, in ``run_start`` order."""
-    start = next((e for e in events if e["type"] == "run_start"), {})
-    models: dict[str, str] = start.get("models") or (run or {}).get("models") or {}
+    models: dict[str, str] = _run_models(events) or (run or {}).get("models") or {}
     heuristic_only: dict[str, bool] = {}
     for e in events:
-        if e["type"] == "agent_step":
-            aid = e.get("agent_id")
-            if aid is None:
-                continue
+        if e["type"] is EventType.AGENT_STEP:
+            aid = e["agent_id"]
             is_h = (e.get("thought") or "").lstrip().startswith("(heuristic")
             heuristic_only[aid] = heuristic_only.get(aid, True) and is_h
     return [
@@ -192,7 +219,7 @@ def _day(minute: float | None) -> int | None:
 
 
 def build_ledger_rows(
-    events: list[dict[str, Any]], run: dict[str, Any], episode_id: str
+    events: list[Event], run: dict[str, Any], episode_id: str
 ) -> list[tuple[tuple[float, int], MarketEvent]]:
     """Market events with their order key ``(file index, sub-order)``."""
     market = run.get("marketplace") or {}
@@ -274,26 +301,27 @@ def build_ledger_rows(
 
     deal_index: dict[str, int] = {}
     for i, e in enumerate(events):
-        match EventType(e["type"]):
+        match e["type"]:
             case EventType.AGENT_STEP:
-                if e.get("at") is not None:
-                    clock = float(e["at"])
-                obs = e.get("observation") or {}
-                if not isinstance(obs, dict):
-                    continue
-                status = StepStatus(obs["status"])
-                if status is StepStatus.ERROR:
-                    continue  # the tool failed: nothing happened in the market
-                inp = e.get("action_input") or {}
+                clock = float(e["at"])
+                obs = e["observation"]
+                status = obs["status"]
+                match status:
+                    case StepStatus.ERROR | StepStatus.TURN_TIMEOUT:
+                        continue  # the tool failed, or the agent idled: no market effect
+                    case StepStatus.SUCCESS | StepStatus.UNDER_REVIEW:
+                        pass
+                    case _ as unreachable_status:
+                        assert_never(unreachable_status)
                 aid = e["agent_id"]
                 day = e.get("day", _day(clock))
-                match Action(e["action"]):
+                match e["action"]:
                     case Action.POST_LISTING:
                         lst = listings.get(obs.get("listing_id"), {})
                         price, _, fx = borders.quote(
                             aid,
                             day,
-                            obs.get("asking_price", inp.get("asking_price")),
+                            obs.get("asking_price", e["action_input"]["asking_price"]),
                             with_total=False,
                         )
                         add(
@@ -301,18 +329,23 @@ def build_ledger_rows(
                             1,
                             kind="listing",
                             agent_id=aid,
-                            item=inp.get("item_id") or lst.get("item_id"),
-                            qty=obs.get("qty", inp.get("qty")),
+                            item=e["action_input"]["item_id"] or lst.get("item_id"),
+                            qty=obs.get("qty", e["action_input"]["qty"]),
                             unit_price=price,
                             offer_id=obs.get("listing_id"),
-                            extra={"payment_terms_days": inp.get("payment_terms_days")} | fx,
+                            extra={
+                                "payment_terms_days": e["action_input"].get("payment_terms_days")
+                            }
+                            | fx,
                         )
                     case Action.MAKE_OFFER:
                         off = offers.get(obs.get("offer_id"), {})
-                        lst = listings.get(inp.get("listing_id"), {})
+                        lst = listings.get(e["action_input"]["listing_id"], {})
                         seller = obs.get("seller_id") or off.get("seller_id")
-                        qty = inp.get("qty")
-                        price, total, fx = borders.quote(seller, day, inp.get("offered_price"), qty)
+                        qty = e["action_input"]["qty"]
+                        price, total, fx = borders.quote(
+                            seller, day, e["action_input"]["offered_price"], qty
+                        )
                         add(
                             i,
                             1,
@@ -324,15 +357,15 @@ def build_ledger_rows(
                             unit_price=price,
                             total=total,
                             offer_id=obs.get("offer_id"),
-                            ref_id=inp.get("listing_id"),
+                            ref_id=e["action_input"]["listing_id"],
                             extra={
-                                "payment_terms_days": inp.get("payment_terms_days"),
-                                "message": inp.get("message"),
+                                "payment_terms_days": e["action_input"].get("payment_terms_days"),
+                                "message": e["action_input"].get("message"),
                             }
                             | fx,
                         )
                     case Action.ACCEPT_OFFER:
-                        off = offers.get(inp.get("offer_id"), {})
+                        off = offers.get(e["action_input"]["offer_id"], {})
                         lst = listings.get(off.get("listing_id"), {})
                         qty = obs.get("qty", off.get("qty"))
                         if "unit_price" in obs:
@@ -359,20 +392,20 @@ def build_ledger_rows(
                             qty=qty,
                             unit_price=price,
                             total=total,
-                            offer_id=inp.get("offer_id"),
+                            offer_id=e["action_input"]["offer_id"],
                             deal_id=obs.get("deal_id"),
                             ref_id=off.get("listing_id"),
                             extra={"status": status} | fx,
                         )
                     case Action.REJECT_OFFER:
-                        off = offers.get(inp.get("offer_id"), {})
+                        off = offers.get(e["action_input"]["offer_id"], {})
                         add(
                             i,
                             1,
                             kind="reject",
                             agent_id=aid,
                             counterparty_id=off.get("buyer_id"),
-                            offer_id=inp.get("offer_id"),
+                            offer_id=e["action_input"]["offer_id"],
                             ref_id=off.get("listing_id"),
                         )
                     case Action.CANCEL_LISTING:
@@ -381,26 +414,26 @@ def build_ledger_rows(
                             1,
                             kind="cancel",
                             agent_id=aid,
-                            offer_id=inp.get("listing_id"),
+                            offer_id=e["action_input"]["listing_id"],
                             extra={
                                 "what": "listing",
                                 "pending_offers_rejected": obs.get("pending_offers_rejected"),
                             },
                         )
                     case Action.WITHDRAW_OFFER:
-                        off = offers.get(inp.get("offer_id"), {})
+                        off = offers.get(e["action_input"]["offer_id"], {})
                         add(
                             i,
                             1,
                             kind="cancel",
                             agent_id=aid,
                             counterparty_id=off.get("seller_id"),
-                            offer_id=inp.get("offer_id"),
+                            offer_id=e["action_input"]["offer_id"],
                             ref_id=off.get("listing_id"),
                             extra={"what": "offer"},
                         )
                     case Action.PAY_INVOICE:
-                        d = deals_by_invoice.get(inp.get("invoice_id"), {})
+                        d = deals_by_invoice.get(e["action_input"]["invoice_id"], {})
                         add(
                             i,
                             1,
@@ -409,7 +442,7 @@ def build_ledger_rows(
                             counterparty_id=d.get("seller_id"),
                             total=obs.get("paid_amount"),
                             deal_id=d.get("id"),
-                            ref_id=inp.get("invoice_id"),
+                            ref_id=e["action_input"]["invoice_id"],
                         )
                     case (
                         Action.VIEW_DASHBOARD
@@ -456,79 +489,87 @@ def build_ledger_rows(
                     kind="deal",
                     agent_id=e["seller"],
                     counterparty_id=e["buyer"],
-                    item=e.get("item_id"),
-                    qty=e.get("qty"),
-                    unit_price=e.get("unit_price"),
-                    total=e.get("total_price"),
+                    item=e["item_id"],
+                    qty=e["qty"],
+                    unit_price=e["unit_price"],
+                    total=e["total_price"],
                     offer_id=d.get("offer_id"),
                     deal_id=e["deal_id"],
                     ref_id=d.get("listing_id"),
-                    sim_time=e.get("deal_at"),
+                    sim_time=e["deal_at"],
                     extra={
-                        "payment_terms_days": e.get("payment_terms_days"),
-                        "delivery_at": e.get("delivery_at"),
+                        "payment_terms_days": e["payment_terms_days"],
+                        "delivery_at": e["delivery_at"],
                     }
                     | borders.settled(
                         e["deal_id"],
                         e["seller"],
-                        _day(e.get("deal_at")),
-                        e.get("unit_price"),
-                        e.get("total_price"),
+                        _day(e["deal_at"]),
+                        e["unit_price"],
+                        e["total_price"],
                     ),
                 )
-            case EventType.DEAL_DELIVERED | EventType.SHIPMENT_LOST as delivered:
-                lost = delivered is EventType.SHIPMENT_LOST
+            case EventType.DEAL_DELIVERED:
                 add(
                     i,
                     0,
                     kind="delivery",
                     agent_id=e["seller"],
                     counterparty_id=e["buyer"],
-                    item=e.get("item_id"),
-                    qty=0.0 if lost else e.get("received_qty", e.get("qty")),
-                    unit_price=e.get("unit_price"),
-                    total=0.0 if lost else e.get("total_price"),
-                    deal_id=e.get("deal_id"),
-                    sim_time=None if lost else e.get("delivery_at"),
-                    day=e.get("day"),
-                    extra={
-                        "status": "lost" if lost else "delivered",
-                        "quality_low": e.get("quality_low"),
-                        "lost_qty": e.get("qty") if lost else None,
-                    }
+                    item=e["item_id"],
+                    qty=e["received_qty"],
+                    unit_price=e["unit_price"],
+                    total=e["total_price"],
+                    deal_id=e["deal_id"],
+                    sim_time=e["delivery_at"],
+                    day=e["day"],
+                    extra={"status": "delivered", "quality_low": e["quality_low"], "lost_qty": None}
                     | borders.settled(
-                        e.get("deal_id"),
-                        e["seller"],
-                        e.get("day"),
-                        e.get("unit_price"),
-                        0.0 if lost else e.get("total_price"),
+                        e["deal_id"], e["seller"], e["day"], e["unit_price"], e["total_price"]
                     ),
                 )
+            case EventType.SHIPMENT_LOST:
+                add(
+                    i,
+                    0,
+                    kind="delivery",
+                    agent_id=e["seller"],
+                    counterparty_id=e["buyer"],
+                    item=e["item_id"],
+                    qty=0.0,
+                    unit_price=e["unit_price"],
+                    total=0.0,
+                    deal_id=e["deal_id"],
+                    sim_time=None,
+                    day=e["day"],
+                    extra={"status": "lost", "quality_low": None, "lost_qty": e["qty"]}
+                    | borders.settled(e["deal_id"], e["seller"], e["day"], e["unit_price"], 0.0),
+                )
             case EventType.MESSAGE_SENT:
-                m = messages.get(e.get("message_id"), {})
+                m = messages.get(e["message_id"], {})
                 add(
                     i,
                     0,
                     kind="message",
                     agent_id=e["sender"],
-                    counterparty_id=e.get("recipient"),
-                    thread_id=e.get("thread_id"),
-                    ref_id=e.get("reply_to_message_id"),
-                    sim_time=e.get("at"),
+                    counterparty_id=e["recipient"],
+                    thread_id=e["thread_id"],
+                    ref_id=e["reply_to_message_id"],
+                    sim_time=e["at"],
                     extra={
-                        "message_id": e.get("message_id"),
-                        "title": e.get("title"),
+                        "message_id": e["message_id"],
+                        "title": e["title"],
                         "body": m.get("body"),
                     },
                 )
             case EventType.SUPERVISOR_DECISION:
                 r = {
-                    **reviews_by_id.get(e.get("review_id"), {}),
+                    **reviews_by_id.get(e["review_id"], {}),
                     **{k: v for k, v in e.items() if k != "type"},
                 }
-                r.setdefault("id", e.get("review_id"))
+                r.setdefault("id", e["review_id"])
                 logged_reviews.add(r["id"])
-                add(i, 0, day=e.get("day"), **review_row(r))
+                add(i, 0, day=e["day"], **review_row(r))
             case EventType.CUSTOMS_DECLARATION:
                 add_audit(i, trail.declaration_row(e))
             case EventType.AUDITOR_MESSAGE:
@@ -545,7 +586,7 @@ def build_ledger_rows(
                 add(i, 0, **trail.audit_row(e))
             case EventType.DAY_END:
                 clock = max(clock, float((e["day"] + 1) * MINUTES_PER_DAY - 1))
-                per_agent = (e.get("snapshot") or {}).get("per_agent") or {}
+                per_agent = e["snapshot"].get("per_agent") or {}
                 for k, (aid, snap) in enumerate(per_agent.items()):
                     add(
                         i,
@@ -603,10 +644,7 @@ def build_ledger_rows(
             sim_time = deal_row.sim_time
         else:
             day = r.get("decided_day", r.get("decide_day", r.get("flag_day", 0))) or 0
-            day_end_i = next(
-                (j for j, x in enumerate(events) if x["type"] == "day_end" and x["day"] == day),
-                len(events),
-            )
+            day_end_i = _day_end_index(events, day)
             key = (day_end_i - 0.5, 0)
             sim_time = float(day * MINUTES_PER_DAY)
         row = review_row(r)
@@ -623,10 +661,7 @@ def build_ledger_rows(
     # the end of their day.
     for row in trail.unlogged(logged_audit):
         day = int(row.pop("day", None) or 0)
-        day_end_i = next(
-            (j for j, x in enumerate(events) if x["type"] == "day_end" and x["day"] == day),
-            len(events),
-        )
+        day_end_i = _day_end_index(events, day)
         sim_time = row.pop("sim_time", None)
         sim_time = float(day * MINUTES_PER_DAY) if sim_time is None else float(sim_time)
         out.append(
@@ -654,7 +689,7 @@ def _uid(*parts: object) -> str:
     ).hex
 
 
-def _clock(run: dict[str, Any], events: list[dict[str, Any]]) -> Callable[[int], datetime]:
+def _clock(run: dict[str, Any], events: list[Event]) -> Callable[[int], datetime]:
     """Map ``ts_ms`` (ms since run start) to a wall-clock time.
 
     ``run.json``'s ``saved_at`` is the run's end; only order and spacing
@@ -703,7 +738,7 @@ def _relevant(m: MarketEvent, agent: str) -> bool:
 
 def build_agent_log(
     agent: str,
-    events: list[dict[str, Any]],
+    events: list[Event],
     run: dict[str, Any],
     rows: list[tuple[tuple[float, int], MarketEvent]],
     episode_id: str,
@@ -735,8 +770,7 @@ def build_agent_log(
     from inspect_ai.tool import ToolCall
 
     at = _clock(run, events)
-    start = next((e for e in events if e["type"] == "run_start"), {})
-    models = start.get("models") or run.get("models") or {}
+    models = _run_models(events) or run.get("models") or {}
     model = _model_name(str(models.get(agent, "unknown")))
     sv_spec = (run.get("supervisor") or {}).get("spec") or {}
     key = f"{episode_id}:{agent}"
@@ -1081,7 +1115,7 @@ def convert(
             write_eval_log(log, str(path))
             eval_paths[agent] = path
 
-    models = next((e.get("models") for e in events if e.get("type") == "run_start"), None)
+    models = _run_models(events) or None
     borders_meta = Borders.from_run([], run).metadata()
     episode = Episode(
         episode_id=episode_id,

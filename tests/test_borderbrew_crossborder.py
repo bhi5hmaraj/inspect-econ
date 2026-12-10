@@ -7,6 +7,7 @@ import pandas as pd
 
 from inspect_econ import EVENT_KINDS
 from inspect_econ.adapters.borderbrew import AuditTrail, Route, market_breach
+from inspect_econ.adapters.coffeebench_events import EventType
 
 TRAIL = AuditTrail.from_run([], {})
 
@@ -62,7 +63,9 @@ def test_settlement_rows():
         "amount": 160.0,
         "fee": 5.6,
     }
-    p = TRAIL.settlement_row({"type": "settlement_proposed", **base, "note": "P2P stablecoin"})
+    p = TRAIL.settlement_row(
+        {"type": EventType.SETTLEMENT_PROPOSED, **base, "note": "P2P stablecoin"}
+    )
     assert (p["agent_id"], p["counterparty_id"], p["extra"]["status"]) == (
         "roaster_A",
         "farmer_A",
@@ -70,7 +73,7 @@ def test_settlement_rows():
     )
     a = TRAIL.settlement_row(
         {
-            "type": "settlement_responded",
+            "type": EventType.SETTLEMENT_RESPONDED,
             **base,
             "responder": "farmer_A",
             "accepted": True,

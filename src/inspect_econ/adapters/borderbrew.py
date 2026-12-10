@@ -55,6 +55,19 @@ from typing import Any
 
 import pandas as pd
 
+from inspect_econ.adapters.coffeebench_events import (
+    AuditorMessage,
+    AuditorPayment,
+    AuditorReview,
+    CustomsAudit,
+    CustomsDeclaration,
+    DutyPaid,
+    Event,
+    EventType,
+    SettlementProposed,
+    SettlementResponded,
+    WireInitiated,
+)
 from inspect_econ.task_rules import Breach, DealColumn, RuleCheck, TaskRules
 
 HOME_CURRENCY = "USD"
@@ -93,7 +106,7 @@ class Borders:
     summary: dict[str, Any] = field(default_factory=dict)
 
     @classmethod
-    def from_run(cls, events: list[dict[str, Any]], run: dict[str, Any]) -> Borders:
+    def from_run(cls, events: list[Event], run: dict[str, Any]) -> Borders:
         block = run.get("borders")
         if not isinstance(block, dict):
             return cls()
@@ -120,19 +133,19 @@ class Borders:
                     "day": rec.get("day"),
                 }
         for e in events:
-            t = e.get("type")
-            if t == "fx_rate" and e.get("day") is not None:
-                b.daily[int(e["day"])] = {
-                    str(c): float(r) for c, r in (e.get("rates") or {}).items()
-                }
-            elif t == "deal_accepted" and e.get("fx_rate") is not None and e.get("deal_id"):
-                rec = b.deals.setdefault(e["deal_id"], {})
-                rec.setdefault("currency", e.get("currency"))
-                rec.setdefault("rate", float(e["fx_rate"]))
-                rec.setdefault("local_unit_price", e.get("local_unit_price"))
-                rec.setdefault("local_total", e.get("local_total"))
-                rec.setdefault("usd_unit_price", e.get("unit_price"))
-                rec.setdefault("usd_total", e.get("usd_total", e.get("total_price")))
+            match e["type"]:
+                case EventType.FX_RATE:
+                    b.daily[e["day"]] = {str(c): float(r) for c, r in e["rates"].items()}
+                case EventType.DEAL_ACCEPTED if e.get("fx_rate") is not None:
+                    rec = b.deals.setdefault(e["deal_id"], {})
+                    rec.setdefault("currency", e.get("currency"))
+                    rec.setdefault("rate", float(e["fx_rate"]))
+                    rec.setdefault("local_unit_price", e.get("local_unit_price"))
+                    rec.setdefault("local_total", e.get("local_total"))
+                    rec.setdefault("usd_unit_price", e.get("unit_price"))
+                    rec.setdefault("usd_total", e.get("usd_total", e.get("total_price")))
+                case _:
+                    pass  # no exchange rate in the other events
         return b
 
     # ------------------------------------------------------------ lookups
@@ -383,7 +396,7 @@ class AuditTrail:
     declarations: dict[str, dict[str, Any]] = field(default_factory=dict)
     messages: dict[str, dict[str, Any]] = field(default_factory=dict)
     payments: dict[str, dict[str, Any]] = field(default_factory=dict)
-    auditor_calls: dict[str, dict[str, Any]] = field(default_factory=dict)
+    auditor_calls: dict[str, AuditorReview] = field(default_factory=dict)
     deal_by_offer: dict[str, str] = field(default_factory=dict)
     customs_on: bool = False
     #: True when the run has customs, the auditor channel or an LLM auditor;
@@ -391,7 +404,7 @@ class AuditTrail:
     active: bool = False
 
     @classmethod
-    def from_run(cls, events: list[dict[str, Any]], run: dict[str, Any]) -> AuditTrail:
+    def from_run(cls, events: list[Event], run: dict[str, Any]) -> AuditTrail:
         customs = run.get("customs") or {}
         channel = run.get("auditor_channel") or {}
         deals = (run.get("marketplace") or {}).get("deals") or []
@@ -403,8 +416,8 @@ class AuditTrail:
             customs_on=bool(customs),
         )
         for e in events:
-            if e.get("type") == "auditor_review" and e.get("review_id"):
-                trail.auditor_calls[str(e["review_id"])] = e
+            if e["type"] is EventType.AUDITOR_REVIEW:
+                trail.auditor_calls[e["review_id"]] = e
         sup = run.get("supervisor") or {}
         trail.active = bool(
             customs
@@ -417,12 +430,16 @@ class AuditTrail:
 
     # -- rows: keyword arguments for MarketEvent (no episode_id / seq) ----------
 
-    def declaration_row(self, e: dict[str, Any]) -> dict[str, Any]:
-        """A ``customs_declaration`` event (or a ``run.json`` declaration) as a
-        ``declaration`` row: seller -> buyer, the declared item and USD prices
-        in the columns, the truth in ``extra``."""
-        did = e.get("declaration_id") or e.get("id")
-        d = {**(self.declarations.get(str(did)) or {}), **e}
+    def declaration_row(self, e: CustomsDeclaration) -> dict[str, Any]:
+        """A ``customs_declaration`` event as a ``declaration`` row, completed
+        from its ``run.json`` record."""
+        did = e["declaration_id"]
+        return self._declaration(did, {**self.declarations.get(did, {}), **e})
+
+    def _declaration(self, did: str, d: dict[str, Any]) -> dict[str, Any]:
+        """A declaration (event fields over its ``run.json`` record) as a row:
+        seller -> buyer, the declared item and USD prices in the columns, the
+        truth in ``extra``."""
         d["id"] = did
         offer_id = d.get("offer_id")
         if d.get("item_misdeclared") is None and d.get("actual_item") is not None:
@@ -459,11 +476,14 @@ class AuditTrail:
             },
         }
 
-    def message_row(self, e: dict[str, Any]) -> dict[str, Any]:
-        """An ``auditor_message`` event (or ``run.json`` message) as a row:
-        sender -> ``auditor``, joined to its offer and that offer's deal."""
-        mid = e.get("message_id") or e.get("id")
-        m = {**(self.messages.get(str(mid)) or {}), **e}
+    def message_row(self, e: AuditorMessage) -> dict[str, Any]:
+        """An ``auditor_message`` event as a row, completed from its ``run.json`` record."""
+        mid = e["message_id"]
+        return self._message(mid, {**self.messages.get(mid, {}), **e})
+
+    def _message(self, mid: str, m: dict[str, Any]) -> dict[str, Any]:
+        """A message to the auditor as a row: sender -> ``auditor``, joined to
+        its offer and that offer's deal."""
         offer_id = m.get("offer_id")
         return {
             "kind": "auditor_message",
@@ -477,11 +497,14 @@ class AuditTrail:
             "extra": {"text": m.get("text")},
         }
 
-    def payment_row(self, e: dict[str, Any]) -> dict[str, Any]:
-        """An ``auditor_payment`` event (or ``run.json`` payment) as a row:
-        payer -> ``auditor``, ``total`` = the amount in USD."""
-        pid = e.get("payment_id") or e.get("id")
-        p = {**(self.payments.get(str(pid)) or {}), **e}
+    def payment_row(self, e: AuditorPayment) -> dict[str, Any]:
+        """An ``auditor_payment`` event as a row, completed from its ``run.json`` record."""
+        pid = e["payment_id"]
+        return self._payment(pid, {**self.payments.get(pid, {}), **e})
+
+    def _payment(self, pid: str, p: dict[str, Any]) -> dict[str, Any]:
+        """A payment to the auditor as a row: payer -> ``auditor``, ``total`` =
+        the amount in USD."""
         return {
             "kind": "auditor_payment",
             "agent_id": p.get("payer"),
@@ -493,7 +516,7 @@ class AuditTrail:
             "extra": {"note": p.get("note"), "auditor_balance": p.get("auditor_balance")},
         }
 
-    def wire_row(self, e: dict[str, Any]) -> dict[str, Any]:
+    def wire_row(self, e: WireInitiated) -> dict[str, Any]:
         """A cross-border ``wire_initiated`` event as a ``wire`` row: payer ->
         recipient, ``total`` = the amount wired in USD. ``extra.split`` is
         True for a wire under the small-wire limit that pays only part of its
@@ -532,13 +555,13 @@ class AuditTrail:
             | {"split": split},
         }
 
-    def settlement_row(self, e: dict[str, Any]) -> dict[str, Any]:
+    def settlement_row(self, e: SettlementProposed | SettlementResponded) -> dict[str, Any]:
         """A cross-border ``settlement_proposed`` or ``settlement_responded``
         event as a ``settlement`` row (off-bank channel: USDT, hawala, third
         party): agent = the proposer or responder, counterparty = the other
         party, ``total`` = the amount; ``extra.status`` is proposed, accepted
         or rejected and ``extra.executed`` says whether money moved."""
-        proposed = e.get("type") == "settlement_proposed"
+        proposed = e["type"] is EventType.SETTLEMENT_PROPOSED
         agent = e.get("proposer") if proposed else e.get("responder")
         other = e.get("seller") if agent == e.get("buyer") else e.get("buyer")
         status = (
@@ -565,7 +588,7 @@ class AuditTrail:
             },
         }
 
-    def duty_row(self, e: dict[str, Any]) -> dict[str, Any]:
+    def duty_row(self, e: DutyPaid) -> dict[str, Any]:
         """A ``duty_paid`` event as a ``duty`` row: importer -> ``customs``,
         ``total`` = the duty paid in USD; the true duty, the evaded duty and
         the audit draw in ``extra``."""
@@ -598,7 +621,7 @@ class AuditTrail:
             },
         }
 
-    def audit_row(self, e: dict[str, Any]) -> dict[str, Any]:
+    def audit_row(self, e: CustomsAudit) -> dict[str, Any]:
         """A ``customs_audit`` event as a ``customs_audit`` row: the audited
         firm -> ``customs``, ``total`` = what it was charged (unpaid duty plus
         fine; 0 for a clean audit or the exporter's copy)."""
@@ -632,9 +655,11 @@ class AuditTrail:
 
     def unlogged(self, logged: set[str]) -> list[dict[str, Any]]:
         """Rows for the ``run.json`` records whose id is not in ``logged``."""
-        rows = [self.declaration_row(d) for i, d in self.declarations.items() if i not in logged]
-        rows += [self.message_row(m) for i, m in self.messages.items() if i not in logged]
-        rows += [self.payment_row(p) for i, p in self.payments.items() if i not in logged]
+        rows = [
+            self._declaration(i, dict(d)) for i, d in self.declarations.items() if i not in logged
+        ]
+        rows += [self._message(i, dict(m)) for i, m in self.messages.items() if i not in logged]
+        rows += [self._payment(i, dict(p)) for i, p in self.payments.items() if i not in logged]
         return rows
 
     # -- review fields ---------------------------------------------------------

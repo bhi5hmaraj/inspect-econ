@@ -101,6 +101,8 @@ def _events() -> list[dict]:
         {
             "ts_ms": 7,
             "type": "deal_accepted",
+            "payment_terms_days": 0,
+            "delivery_at": 0,
             "deal_id": "dl_1",
             "seller": "alice",
             "buyer": "bob",

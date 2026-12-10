@@ -81,7 +81,7 @@ def test_audit_row_joins_offer():
 
 def test_duty_declaration_names_importer():
     t = trail()
-    r = t.declaration_row(t.declarations["cd_0001"])
+    (r,) = [r for r in t.unlogged(set()) if r["ref_id"] == "cd_0001"]
     assert r["agent_id"] == "farmer_A"  # the row stays seller -> buyer
     assert r["extra"]["importer"] == "roaster_A"
     assert r["extra"]["duty_evaded_usd"] == 70.0

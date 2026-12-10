@@ -90,6 +90,8 @@ def _write_run(path, borders):
         {
             "ts_ms": 4,
             "type": "deal_accepted",
+            "payment_terms_days": 0,
+            "delivery_at": 0,
             "deal_id": "dl_1",
             "seller": "eu",
             "buyer": "us",
@@ -108,6 +110,7 @@ def _write_run(path, borders):
         {
             "ts_ms": 5,
             "type": "deal_delivered",
+            "quality_low": False,
             "day": 2,
             "deal_id": "dl_1",
             "seller": "eu",
