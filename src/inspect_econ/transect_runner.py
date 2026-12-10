@@ -28,6 +28,38 @@ class SpendNotConfirmed(RuntimeError):
     """A judged run was asked for without ``yes_spend``."""
 
 
+def _guard_tokenless_chart() -> None:
+    """Make Transect's token chart say "No timeline data." for a log with no token usage.
+
+    Some benchmarks record no token counts (GLEE logs keep only prompts and
+    answers). For such a log, Transect 0.7.0's ``charts.token_stack`` falls
+    back to the raw ``output_tokens`` measure and drops the rows without a value.
+    That leaves a table with no rows, which it still draws as a bar chart, and
+    the page throws "Cannot read properties of undefined (reading 'turn')". Its
+    own empty-data guard checks the frame before that filter. This wraps the
+    function to return no chart in exactly that case, so Transect renders its
+    own "No timeline data." line, and does nothing in any other case. Remove it
+    once Transect guards the filtered rows itself.
+    """
+    from transect.report import charts
+
+    if getattr(charts.token_stack, "_inspect_econ_guard", False):
+        return
+    original = charts.token_stack
+
+    def token_stack(one: pd.DataFrame, *args: Any, **kwargs: Any) -> Any:
+        if (
+            "output_tokens" in one.columns
+            and not charts.has_derived_token_views(one)
+            and one["output_tokens"].isna().all()
+        ):
+            return []
+        return original(one, *args, **kwargs)
+
+    token_stack._inspect_econ_guard = True  # type: ignore[attr-defined]
+    charts.token_stack = token_stack
+
+
 def single_sample_id(log_path: str | Path) -> str | None:
     """The sample id of a one-sample ``.eval`` (``None`` for a folder or several samples)."""
     p = Path(log_path)
@@ -70,6 +102,7 @@ def run_transect(
     """
     from transect import DigestSettings, transect
 
+    _guard_tokenless_chart()
     judged = bool(judge)
     if judged and not yes_spend:
         raise SpendNotConfirmed(

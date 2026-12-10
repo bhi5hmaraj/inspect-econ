@@ -1,5 +1,6 @@
 from pathlib import Path
 
+import pandas as pd
 import pytest
 
 pytest.importorskip("transect")
@@ -73,3 +74,22 @@ def test_cli_fails_on_incomplete_scan(tmp_path, monkeypatch, capsys):
     assert rc == 1
     assert "FAIL scanner decision_phases: 0 of 1 transcripts completed" in out
     assert "scan incomplete" in out
+
+
+def test_a_log_with_no_token_usage_gets_no_token_chart() -> None:
+    """Transect 0.7.0 draws an empty bar chart (a page error) when no turn has
+    token usage; the guard makes it return no chart there, and only there."""
+    from transect.report import charts
+
+    from inspect_econ.transect_runner import _guard_tokenless_chart
+
+    _guard_tokenless_chart()
+    _guard_tokenless_chart()  # idempotent
+    cols = ["turn", "output_tokens", "turn_total", "new_work", "billable", "context"]
+    none = pd.DataFrame(
+        {c: pd.array([0, 1] if c == "turn" else [None, None], dtype="Int64") for c in cols}
+    )
+    assert charts.token_stack(none, None) == []
+    some = none.copy()
+    some["output_tokens"] = pd.array([10, 20], dtype="Int64")
+    assert charts.token_stack(some, None)  # the raw output-tokens chart, as before
