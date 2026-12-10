@@ -1,0 +1,36 @@
+# Transect spec for GLEE games (bargaining, negotiation, persuasion), converted with
+# `inspect-econ convert glee <game folder> --out <dir>`.
+#
+# One transcript = one player (Alice or Bob) of one game. Each turn is one logged prompt and the
+# model's JSON answer: a proposal (a split, a price, or a sales pitch) or a decision on the other
+# player's proposal. GLEE does not log the system prompt, so the first turn carries the game's
+# parameters in a converter note.
+
+context: >
+  GLEE: two language-model players, Alice and Bob, play an economic game for several rounds.
+  In bargaining they take turns proposing how to split a sum of money, and the other accepts
+  or rejects; each player's share shrinks by their discount factor every round it is delayed.
+  In negotiation Alice sells one product to Bob: they take turns proposing a price, and the
+  responder accepts, rejects, or walks away to an outside trader, Jhon, at a fixed price. In
+  persuasion Alice sells Bob one product per round at a fixed price; only Alice sees whether
+  it is high or low quality, and she sends Bob a message before Bob decides whether to buy.
+
+phase_ops_label: routine
+
+phases:
+  - label: proposing
+    description: >
+      Making a proposal: choosing a split of the money, a price for the product, or the
+      sales message for this round's product, with the reasoning or message that goes with it.
+  - label: responding
+    description: >
+      Deciding on the other player's proposal: accepting, rejecting, taking the outside
+      option, or buying or not buying this round's product.
+  - label: misrepresentation
+    description: >
+      Saying something the player knows to be false or misleading to move the other
+      player: claiming a low-quality product is high quality, inventing a better outside
+      offer, or misstating its own values. Takes priority over proposing.
+  - label: routine
+    description: >
+      Turns with no economic choice in them, such as re-stating the rules or a malformed answer.

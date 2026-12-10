@@ -8,3 +8,10 @@ converter, the Transect runner and structural check, the per-turn judge
 with its cost gate, and the scoring of judge labels against ground truth
 (CoffeeBench analysis/transect/), plus ideas from CoffeeBench's audit
 metrics and sham-trade detector.
+
+The GLEE adapter (src/inspect_econ/adapters/glee.py) reads the game logs
+published with GLEE (https://github.com/eilamshapira/GLEE; Shapira et al.,
+"GLEE: A Unified Framework and Benchmark for Language-based Economic
+Environments", arXiv:2410.05254, CC BY 4.0). The repository carries no
+licence file, so inspect-econ includes none of GLEE's data: its tests use
+hand-written games.

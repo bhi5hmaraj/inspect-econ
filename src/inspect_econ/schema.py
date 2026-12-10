@@ -174,6 +174,14 @@ def ledger_frame(events: list[MarketEvent] | list[dict[str, Any]]) -> pd.DataFra
     return df.astype(_LEDGER_DTYPES)
 
 
+def ledger_rows_frame(rows: list[dict[str, Any]]) -> pd.DataFrame:
+    """A ledger DataFrame from rows that ``MarketEvent.row()`` already made.
+
+    For rows validated elsewhere, such as in a worker process: a plain dict
+    crosses a process boundary far faster than a ``MarketEvent``."""
+    return pd.DataFrame(rows, columns=LEDGER_COLUMNS).astype(_LEDGER_DTYPES)
+
+
 def turn_map_frame(rows: list[dict[str, Any]]) -> pd.DataFrame:
     """Build a turn-map DataFrame with the standard columns and dtypes."""
     df = pd.DataFrame(rows, columns=TURN_MAP_COLUMNS)

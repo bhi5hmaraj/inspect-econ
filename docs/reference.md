@@ -131,6 +131,7 @@ and decisions). The per-record lists stay in the ledger.
 | `inspect_econ.schema` | `MarketEvent`, the table columns and `Episode` |
 | `inspect_econ.adapters` | The adapter registry: built-ins plus the `inspect_econ.adapters` entry point |
 | `inspect_econ.adapters.coffeebench` | CoffeeBench `run.events.jsonl` and `run.json` to an `Episode` and `.eval` logs |
+| `inspect_econ.adapters.glee` | GLEE game folders (`config.json`, `game.csv`, player logs) to episodes: one per game, a folder of games parsed by a bounded process pool |
 | `inspect_econ.adapters.borderbrew` | BorderBrew fields for the CoffeeBench adapter: currencies and FX rates, customs declarations, LLM-auditor reviews and the auditor channel |
 | `inspect_econ.metrics` | Business metrics per agent, day and market, and group summaries |
 | `inspect_econ.eval_scores` | Business metrics as Inspect scores and viewer settings; the `eval-logs` writer |
@@ -145,8 +146,8 @@ and decisions). The per-record lists stay in the ledger.
 
 ## Not supported yet
 
-- **Other adapters.** Only CoffeeBench ships. Magentic Marketplace, NegotiationArena and GovSim are
-  not done. No generic adapter reads market events from benchmarks that already write Inspect logs.
+- **Other adapters.** CoffeeBench and GLEE ship. Magentic Marketplace, NegotiationArena and GovSim
+  are not done. No generic adapter reads market events from benchmarks that already write Inspect logs.
 - **Other detectors.** Commitment chains (propose, accept, deliver, pay, renege), belief against
   truth, pass-through and toll-processing loops, and price convergence across sellers are not
   built.
