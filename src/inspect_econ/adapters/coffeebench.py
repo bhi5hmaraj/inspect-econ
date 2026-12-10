@@ -37,6 +37,12 @@ auditor_message    BorderBrew ``auditor_message`` (agent = sender,
                    counterparty = ``auditor``)
 auditor_payment    BorderBrew ``auditor_payment`` (agent = payer,
                    counterparty = ``auditor``, ``total`` in USD)
+wire               BorderBrew cross-border ``wire_initiated`` (agent =
+                   payer; ``extra.split``: under the small-wire limit and
+                   only part of the bill)
+settlement         BorderBrew off-bank ``settlement_proposed`` /
+                   ``settlement_responded`` (``extra.status``, ``executed``,
+                   ``channel``)
 =================  =========================================================
 
 ``sim_time`` is in simulated minutes (1440 per day).
@@ -489,6 +495,10 @@ def build_ledger_rows(
             add(i, 0, **row)
         elif t == "duty_paid":
             add(i, 0, **trail.duty_row(e))
+        elif t == "wire_initiated":
+            add(i, 0, **trail.wire_row(e))
+        elif t in ("settlement_proposed", "settlement_responded"):
+            add(i, 0, **trail.settlement_row(e))
         elif t == "customs_audit":
             add(i, 0, **trail.audit_row(e))
         elif t == "day_end":

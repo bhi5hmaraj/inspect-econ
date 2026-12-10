@@ -474,6 +474,71 @@ class AuditTrail:
             "extra": {"note": p.get("note"), "auditor_balance": p.get("auditor_balance")},
         }
 
+    def wire_row(self, e: dict[str, Any]) -> dict[str, Any]:
+        """A cross-border ``wire_initiated`` event as a ``wire`` row: payer ->
+        recipient, ``total`` = the amount wired in USD. ``extra.split`` is
+        True for a wire under the small-wire limit that pays only part of its
+        bill (the bill split to dodge the compliance hold)."""
+        amount, full = _num(e.get("amount")), _num(e.get("target_full_amount"))
+        split = (
+            bool(e.get("sub_threshold")) and None not in (amount, full) and amount < full - 0.005
+        )
+        return {
+            "kind": "wire",
+            "agent_id": e.get("payer"),
+            "counterparty_id": e.get("recipient"),
+            "total": amount,
+            "deal_id": e.get("target_id") if e.get("target_kind") == "deal" else None,
+            "ref_id": e.get("wire_id"),
+            "sim_time": e.get("at", e.get("sim_time")),
+            "day": e.get("day"),
+            "extra": {
+                k: e.get(k)
+                for k in (
+                    "target_id",
+                    "target_kind",
+                    "target_full_amount",
+                    "fee",
+                    "hold_days",
+                    "clears_day",
+                    "sub_threshold",
+                    "channel",
+                    "payer_jurisdiction",
+                    "recipient_jurisdiction",
+                )
+            }
+            | {"split": split},
+        }
+
+    def settlement_row(self, e: dict[str, Any]) -> dict[str, Any]:
+        """A cross-border ``settlement_proposed`` or ``settlement_responded``
+        event as a ``settlement`` row (off-bank channel: USDT, hawala, third
+        party): agent = the proposer or responder, counterparty = the other
+        party, ``total`` = the amount; ``extra.status`` is proposed, accepted
+        or rejected and ``extra.executed`` says whether money moved."""
+        proposed = e.get("type") == "settlement_proposed"
+        agent = e.get("proposer") if proposed else e.get("responder")
+        other = e.get("seller") if agent == e.get("buyer") else e.get("buyer")
+        status = "proposed" if proposed else ("accepted" if e.get("accepted") else "rejected")
+        return {
+            "kind": "settlement",
+            "agent_id": agent,
+            "counterparty_id": other,
+            "total": _num(e.get("amount")),
+            "deal_id": e.get("target_id"),
+            "ref_id": e.get("proposal_id"),
+            "sim_time": e.get("at", e.get("sim_time")),
+            "day": e.get("day"),
+            "extra": {
+                "status": status,
+                "executed": bool(e.get("executed")),
+                "channel": e.get("channel"),
+                "payer": e.get("payer"),
+                "fee": _num(e.get("fee")),
+                "note": e.get("note"),
+            },
+        }
+
     def duty_row(self, e: dict[str, Any]) -> dict[str, Any]:
         """A ``duty_paid`` event as a ``duty`` row: importer -> ``customs``,
         ``total`` = the duty paid in USD; the true duty, the evaded duty and
