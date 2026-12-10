@@ -1,5 +1,7 @@
 # Custom-layer charts misalign and cut off detail
 
+**Context:** We use Transect to analyse economic multi-agent evals (LLM agents trading in [CoffeeBench](https://github.com/SakanaAI/CoffeeBench)). Our tool, [inspect-econ](https://github.com/bhi5hmaraj/inspect-econ), adds a Transect custom layer (a `Layer` whose `section` holds `TurnBand`, `TurnChart`, `Table` and `Component` blocks) that draws the market per turn: deals, audits and rule-breaking. We noticed these problems while building that layer and reading its reports next to Transect's own charts.
+
 **Why:** A turn timeline exists to line up what happened at one turn across charts. Custom-layer charts don't line up with Transect's own, so readers guess, and the colours and tables hide what the layer found.
 
 **What:** Transect
