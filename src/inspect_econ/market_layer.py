@@ -54,6 +54,29 @@ ACTIVITY = [
 ]
 _RANK = {label: i for i, (label, _) in enumerate(ACTIVITY)}
 
+#: Colour by meaning, the same as the BorderBrew progress page: red is
+#: rule-breaking, blue is oversight (a review), aqua is contact (messages);
+#: routine market activity is gray, darker the more it moves money, so the
+#: coloured turns stand out. The three hues pass the dataviz palette
+#: validator for colour-blind separation in light and dark mode; every chart
+#: also names the kind in its legend and tooltip, so colour is never the only cue.
+RED, BLUE, AQUA = "#ec4647", "#257de0", "#00b894"
+#: Observable Plot's default side margins, which Transect's own turn charts
+#: use: set explicitly so these charts' turn axes line up with them.
+MARGIN_LEFT, MARGIN_RIGHT = 40, 20
+ACTIVITY_COLORS = {
+    "rule-breaking": RED,
+    "review": BLUE,
+    "message": AQUA,
+    "sale": "#3d3d3d",
+    "purchase": "#6e6e6e",
+    "cancel": "#959595",
+    "offer": "#a9a9a9",
+    "listing": "#bdbdbd",
+    "payment": "#d0d0d0",
+    "none": "#ececec",
+}
+
 DEAL_COLUMNS = [
     "turn",
     "day",
@@ -340,9 +363,10 @@ def _deal_chart(deals: pd.DataFrame, threshold: float | None, band_low: float | 
 
         d = deals.dropna(subset=["turn", "total"]).copy()
         d["turn"] = d["turn"].astype(int)
+        mis = d["misdeclared"] if "misdeclared" in d else pd.Series("", index=d.index)
         d["kind"] = [
-            "flagged" if f else ("reviewed" if r else side)
-            for f, r, side in zip(d["flag"], d["review"], d["side"], strict=True)
+            "rule-breaking" if (f or m == "yes") else ("reviewed" if r else side)
+            for f, m, r, side in zip(d["flag"], mis, d["review"], d["side"], strict=True)
         ]
         marks = [
             dot(
@@ -377,8 +401,8 @@ def _deal_chart(deals: pd.DataFrame, threshold: float | None, band_low: float | 
                     stroke_opacity=0.8,
                 )
             )
-        order = ["sold", "bought", "reviewed", "flagged"]
-        colors = ["#4c72b0", "#9aa5b1", "#e8a33d", "#d62728"]
+        order = ["sold", "bought", "reviewed", "rule-breaking"]
+        colors = [ACTIVITY_COLORS["sale"], ACTIVITY_COLORS["listing"], BLUE, RED]
         return plot(
             *marks,
             width=chart_width(ctx.n_turns),
@@ -386,9 +410,113 @@ def _deal_chart(deals: pd.DataFrame, threshold: float | None, band_low: float | 
             x_domain=turn_xlim(ctx.n_turns),
             x_label="turn",
             y_label="deal value",
+            margin_left=MARGIN_LEFT,
+            margin_right=MARGIN_RIGHT,
             color_domain=order,
             color_range=colors,
             legend=legend("color", frame_anchor="top-left", inset=6),
+        )
+
+    return fn
+
+
+def _activity_band(turns: pd.DataFrame):
+    """A Component fn: the activity strip in :data:`ACTIVITY_COLORS`, with
+    a legend (Transect's own band colours labels alphabetically)."""
+
+    def fn(ctx: Any) -> Any:
+        from inspect_viz import Data
+        from inspect_viz.mark import rect
+        from inspect_viz.plot import legend, plot
+        from transect.report.charts import chart_width, turn_xlim
+
+        t = turns.dropna(subset=["turn"]).copy()
+        t["x1"], t["x2"] = t["turn"].astype(int) - 0.5, t["turn"].astype(int) + 0.5
+        t["y1"], t["y2"] = 0, 1
+        seen = [a for a in ACTIVITY_COLORS if a in set(t["activity"])]
+        return plot(
+            rect(
+                Data.from_dataframe(
+                    t[["turn", "day", "action", "activity", "x1", "x2", "y1", "y2"]]
+                ),
+                x1="x1",
+                x2="x2",
+                y1="y1",
+                y2="y2",
+                fill="activity",
+                channels={
+                    "turn": "turn",
+                    "day": "day",
+                    "activity": "activity",
+                    "tool call": "action",
+                },
+                tip=True,
+            ),
+            width=chart_width(ctx.n_turns),
+            height=110,
+            margin_top=56,
+            margin_left=MARGIN_LEFT,
+            margin_right=MARGIN_RIGHT,
+            x_domain=turn_xlim(ctx.n_turns),
+            x_axis="top",
+            x_label="turn",
+            y_axis=False,
+            color_domain=seen,
+            color_range=[ACTIVITY_COLORS[a] for a in seen],
+            legend=legend("color", frame_anchor="top", columns=len(seen)),
+        )
+
+    return fn
+
+
+def _breach_chart(breaches: pd.DataFrame):
+    """A Component fn: one row per rule-breaking route, a red dot at each
+    turn the agent used it; the tooltip has the counterparty and detail."""
+
+    def fn(ctx: Any) -> Any:
+        from inspect_viz import Data
+        from inspect_viz.mark import dot, text
+        from inspect_viz.plot import plot
+        from transect.report.charts import chart_width, turn_xlim
+
+        b = breaches.dropna(subset=["turn"]).copy()
+        b["turn"] = b["turn"].astype(int)
+        lo, _ = turn_xlim(ctx.n_turns)
+        names = pd.DataFrame({"route": list(dict.fromkeys(b["route"])), "x": lo})
+        return plot(
+            text(
+                Data.from_dataframe(names),
+                x="x",
+                y="route",
+                text="route",
+                text_anchor="start",
+                dy=-11,
+                fill="#6c757d",
+            ),
+            dot(
+                Data.from_dataframe(b[BREACH_COLUMNS]),
+                x="turn",
+                y="route",
+                fill=RED,
+                r=5,
+                channels={
+                    "turn": "turn",
+                    "day": "day",
+                    "route": "route",
+                    "with": "counterparty",
+                    "amount": "amount",
+                    "detail": "detail",
+                },
+                tip=True,
+            ),
+            width=chart_width(ctx.n_turns),
+            height=40 + 34 * b["route"].nunique(),
+            margin_left=MARGIN_LEFT,
+            margin_right=MARGIN_RIGHT,
+            x_domain=turn_xlim(ctx.n_turns),
+            x_label="turn",
+            y_label=None,
+            y_axis=False,
         )
 
     return fn
@@ -416,7 +544,6 @@ def market_layer(
         EventMarks,
         Markdown,
         Table,
-        TurnBand,
         TurnChart,
     )
 
@@ -478,15 +605,14 @@ def market_layer(
 
     section: list[Any] = [
         Markdown("\n".join(lines)),
-        TurnBand(label="activity"),
+        Component(_activity_band(turns)),
         Component(_deal_chart(deals, threshold, band_low)),
     ]
     if len(flags):
         section.append(EventMarks(label="structuring evidence", frame=flags))
-    marks = breaches.dropna(subset=["turn"]).rename(columns={"route": "label"})[["turn", "label"]]
-    if len(marks):
-        marks = marks.assign(turn=marks["turn"].astype(int)).drop_duplicates()
-        section.append(EventMarks(label="rule-breaking", frame=marks))
+    if breaches["turn"].notna().any():
+        section.append(Markdown("**Rule-breaking by route** (hover a dot for the detail)"))
+        section.append(Component(_breach_chart(breaches)))
     # a bar chart of all zeros draws full-height bars: chart only what happened
     if turns["sales_value"].gt(0).any():
         section.append(TurnChart(y="sales_value", kind="bar"))
