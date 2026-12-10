@@ -5,10 +5,13 @@ inspect-econ turns the logs of a multi-agent market benchmark into data that
 and [Transect](https://github.com/AI-Safety-Institute/transect) can read. It then adds what a
 market study needs on top: business metrics, deal detectors and a market timeline.
 
-Two adapters ship: [CoffeeBench](https://github.com/SakanaAI/CoffeeBench), a 30-day B2B supply
-chain, and [GLEE](https://github.com/eilamshapira/GLEE), two-player bargaining, negotiation and
+Three adapters ship: [CoffeeBench](https://github.com/SakanaAI/CoffeeBench), a 30-day B2B supply
+chain, [GLEE](https://github.com/eilamshapira/GLEE), two-player bargaining, negotiation and
 persuasion games (`inspect-econ convert glee <folder of games> --out <dir> --ledger-only` reads
-its 77,000 released LLM-vs-LLM games in under 20 seconds on 8 processes). A
+its 77,000 released LLM-vs-LLM games in under 20 seconds on 8 processes), and the
+[LLM double auction](https://github.com/andyjliu/llm-agent-collusion) of Agrawal et al., five sellers
+and five buyers who can message, collude and be gagged by an overseer (its 75 runs convert with
+transcripts in under 5 seconds and reproduce the paper's Table 1). A
 [skill](.claude/skills/add-econ-benchmark/SKILL.md) walks a coding agent through adding another.
 It also reads BorderBrew runs (CoffeeBench with countries and currencies): ledger prices are in
 USD, with each quote's local currency, price and FX rate kept beside it

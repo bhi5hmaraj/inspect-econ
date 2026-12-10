@@ -36,6 +36,7 @@ from inspect_econ.task_rules import TaskRules
 #: name -> module path of the adapters that ship with inspect-econ.
 BUILTIN: dict[str, str] = {
     "coffeebench": "inspect_econ.adapters.coffeebench",
+    "double_auction": "inspect_econ.adapters.double_auction",
     "glee": "inspect_econ.adapters.glee",
 }
 

@@ -5,6 +5,8 @@ ledger alone: the market's graph, for the market timeline layer.
   position) and ``edges`` (one per source, target and :class:`Tie`, with a
   count and a value). A task's :class:`~inspect_econ.task_rules.RuleCheck`
   adds a :attr:`Tie.RULE_BREAKING` edge for each pair a flagged row joins.
+  A message to a group (no counterparty, its readers in ``extra.recipients``)
+  is a tie to each reader; one with no recipients joins no pair.
 - :func:`graph_chart`: a Transect ``Component`` fn drawing them.
 
 A small market (up to 12 nodes) is laid out on a circle, the agent under
@@ -15,6 +17,7 @@ same ledger always draws the same picture.
 
 from __future__ import annotations
 
+import json
 import math
 from enum import StrEnum
 from typing import Any, assert_never
@@ -147,6 +150,28 @@ def _layout(
     return {n: (fit(x, min(xs), max(xs)), fit(y, min(ys), max(ys))) for n, (x, y) in raw.items()}
 
 
+def _broadcasts(led: pd.DataFrame) -> pd.DataFrame:
+    """A broadcast message (no ``counterparty_id``) as one row per recipient,
+    when its ``extra`` lists them under ``recipients``: a message to a group
+    chat is a tie to everyone who read it, though the ledger counts it once."""
+    if "extra" not in led.columns:
+        return led.iloc[0:0]
+    msgs = led[(led["kind"] == "message") & led["counterparty_id"].isna() & led["agent_id"].notna()]
+    rows = []
+    for _, row in msgs.iterrows():
+        extra = row["extra"]
+        x = (
+            json.loads(extra)
+            if isinstance(extra, str)
+            else extra
+            if isinstance(extra, dict)
+            else {}
+        )
+        for to in x.get("recipients") or []:
+            rows.append(row.to_dict() | {"counterparty_id": str(to)})
+    return pd.DataFrame(rows, columns=led.columns).astype(led.dtypes.to_dict())
+
+
 def graph_frames(
     ledger: pd.DataFrame,
     episode_id: str,
@@ -160,6 +185,9 @@ def graph_frames(
 
     led = ledger[ledger["episode_id"].astype(str) == episode_id]
     pair = led.dropna(subset=["agent_id", "counterparty_id"]).copy()
+    fanned = _broadcasts(led)
+    if len(fanned):
+        pair = pd.concat([pair, fanned], ignore_index=True)
     pair["source"] = pair["agent_id"].astype(str)
     pair["target"] = pair["counterparty_id"].astype(str)
     pair["tie"] = pair["kind"].map(lambda k: _kind_tie(_event_kind(k)))
@@ -182,7 +210,9 @@ def graph_frames(
             for who, other in ((row["source"], row["target"]), (row["target"], row["source"])):
                 breach = check(row, who)
                 if breach is not None:
-                    flagged.append((who, other, str(breach.route), float(row["total"] or 0)))
+                    total = row["total"]
+                    value = 0.0 if pd.isna(total) else float(total)  # a message has no total
+                    flagged.append((who, other, str(breach.route), value))
         if flagged:
             f = pd.DataFrame(flagged, columns=["source", "target", "route", "value"])
             routes = f.groupby(["source", "target"])["route"].agg(

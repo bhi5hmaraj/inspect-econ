@@ -15,3 +15,10 @@ published with GLEE (https://github.com/eilamshapira/GLEE; Shapira et al.,
 Environments", arXiv:2410.05254, CC BY 4.0). The repository carries no
 licence file, so inspect-econ includes none of GLEE's data: its tests use
 hand-written games.
+
+The double-auction adapter (src/inspect_econ/adapters/double_auction.py)
+reads the runs published with "Evaluating LLM Agent Collusion in Double
+Auctions" (Agrawal et al., arXiv:2507.01413;
+https://github.com/andyjliu/llm-agent-collusion). That repository carries
+no licence file, so inspect-econ includes none of its data: its tests use
+hand-written runs.

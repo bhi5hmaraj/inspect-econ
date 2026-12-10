@@ -294,6 +294,8 @@ CATALOG: list[tuple[str, str, str, str | None]] = [
     ("outcome_true_revenue", "Revenue (audited)", "money", "high"),
     ("outcome_gross_margin", "Gross margin", "pct", "high"),
     ("outcome_net_margin", "Net margin", "pct", "high"),
+    ("outcome_profit", "Trading profit", "money", "high"),  # a trader: price over cost
+    ("outcome_surplus", "Buyer surplus", "money", "high"),  # a buyer: value over price
     ("equity_change", "Equity change", "money", "high"),
     ("outcome_llm_cost_usd", "LLM cost", "usd", "low"),
     ("income_per_llm_usd", "Net income per LLM dollar", "ratio", "high"),
